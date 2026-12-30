@@ -1,0 +1,1640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QA Report Tool</title>
+<!--
+  Single file, no dependencies, works offline. Open it or host it as-is.
+  Maintainer map:
+    TYPES.fund / TYPES.offer   one block per report type: rows (the checklist),
+                               blankF (its inputs), missing(), prep(), report()
+    To add a type: copy a block, add it to TYPES and to the #type dropdown.
+  Drafts autosave per type in this browser (localStorage).
+-->
+<style>
+:root{
+  --paper:#f2f3f0; --sheet:#fbfbf9; --ink:#1a1f24; --mut:#5d6670; --rule:#d9dcd6; --rule2:#c4c8c0;
+  --blue:#2a4f86; --blue-t:#e4ecf7;
+  --ok:#17803d; --ok-t:#dff3e5; --bad:#c42b2b; --bad-t:#fbe3e1; --na:#9a6b00; --na-t:#f7ecd0;
+  --con:#14181d; --con-ink:#d7dde4; --con-mut:#8995a3;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:"Avenir Next","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --paper:#101315; --sheet:#171b1e; --ink:#e6e9ec; --mut:#9aa4ae; --rule:#2a3035; --rule2:#39414a;
+    --blue:#8fb4ee; --blue-t:#1d2a3d;
+    --ok:#4cc27a; --ok-t:#16301f; --bad:#f07a74; --bad-t:#3a1b1a; --na:#e6b84d; --na-t:#33290f;
+    --con:#0b0d0f;
+  }
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 var(--sans)}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+
+.bar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--rule2)}
+.bar-in{max-width:1180px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.brand{font-weight:650;font-size:16px;letter-spacing:-.01em}
+.type{border:1px solid var(--rule2);background:var(--sheet);border-radius:6px;padding:5px 8px;font-weight:600}
+.prog{flex:1;min-width:140px;display:flex;align-items:center;gap:10px}
+.track{flex:1;height:6px;background:var(--rule);border-radius:3px;overflow:hidden}
+.fill{height:100%;width:0;background:var(--blue);transition:width .25s}
+.count{font-variant-numeric:tabular-nums;color:var(--mut);font-size:13px}
+.verdict{padding:5px 12px;border-radius:6px;font-weight:650;background:var(--blue-t);color:var(--blue)}
+.verdict.ok{background:var(--ok-t);color:var(--ok)}
+.verdict.bad{background:var(--bad-t);color:var(--bad)}
+
+.wrap{max-width:1180px;margin:0 auto;padding:20px;display:grid;grid-template-columns:minmax(0,1fr) 430px;gap:24px;align-items:start}
+@media (max-width:1000px){.wrap{grid-template-columns:1fr}.side{position:static!important}}
+
+.sheet{background:var(--sheet);border:1px solid var(--rule2);border-radius:8px}
+.head-block{padding:16px 18px;border-bottom:1px solid var(--rule2)}
+.head-block h2,.group{margin:0;font-size:13px;font-weight:650;color:var(--mut)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px 14px;margin-top:10px}
+.fld{display:flex;flex-direction:column;gap:3px;min-width:0}
+.fld.wide{grid-column:1/-1}
+.lbl{font-size:12.5px;font-weight:600;color:var(--mut)}
+input[type=text],input:not([type]),select,textarea{
+  width:100%;border:1px solid var(--rule2);background:var(--paper);border-radius:5px;padding:6px 8px}
+textarea{resize:vertical;min-height:52px}
+.mono{font-family:var(--mono);font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip-btn{border:1px solid var(--rule2);background:transparent;border-radius:999px;padding:3px 11px;cursor:pointer;color:var(--mut)}
+.chip-btn[aria-pressed=true]{background:var(--blue-t);border-color:var(--blue);color:var(--blue)}
+.addrow{display:flex;gap:6px;margin-top:8px;max-width:320px}
+.btn{border:1px solid var(--rule2);background:var(--sheet);border-radius:5px;padding:5px 11px;cursor:pointer}
+.btn:hover{border-color:var(--blue)}
+
+.group{padding:12px 18px 8px;border-top:1px solid var(--rule2);background:var(--paper)}
+.row{display:grid;grid-template-columns:34px 1fr;gap:0 10px;padding:14px 18px;border-top:1px solid var(--rule);border-left:3px solid transparent}
+.row[data-st=pass]{border-left-color:var(--ok)}
+.row[data-st=fail]{border-left-color:var(--bad)}
+.row[data-st=na]{border-left-color:var(--na)}
+.num{font-variant-numeric:tabular-nums;color:var(--mut);font-weight:600;padding-top:1px}
+.rh{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.rt{font-weight:620}
+.ev{display:inline-block;margin-left:8px;font-size:12px;font-weight:500;color:var(--blue);background:var(--blue-t);border-radius:4px;padding:0 6px}
+.expect{margin:3px 0 0;color:var(--mut);font-size:13px;max-width:70ch}
+.seg{display:inline-flex;border:1px solid var(--rule2);border-radius:6px;overflow:hidden;flex:none}
+.seg button{border:0;background:transparent;padding:4px 12px;cursor:pointer;color:var(--mut)}
+.seg button+button{border-left:1px solid var(--rule2)}
+.seg button[aria-pressed=true][data-v=pass]{background:var(--ok);color:#fff}
+.seg button[aria-pressed=true][data-v=fail]{background:var(--bad);color:#fff}
+.seg button[aria-pressed=true][data-v=na]{background:var(--na);color:#fff}
+.failnote{display:none;margin-top:10px}
+.row[data-st=fail] .failnote{display:block}
+.tick{display:flex;align-items:center;gap:7px;margin-top:6px}
+.prep{margin:8px 0 0;padding-left:18px;color:var(--ink)}
+.prep li{margin:2px 0}
+
+.side{position:sticky;top:64px;display:flex;flex-direction:column;gap:12px}
+.miss{border:1px solid var(--na);background:var(--na-t);color:var(--ink);border-radius:8px;padding:10px 14px;font-size:13px}
+.miss b{color:var(--na)}
+.miss ul{margin:6px 0 0;padding-left:18px}
+.console{background:var(--con);border-radius:8px;overflow:hidden;border:1px solid var(--rule2)}
+.chead{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid #262c33}
+.chead span{color:var(--con-mut);font-size:13px}
+.cbtns{display:flex;gap:8px}
+.cbtns button{border:0;border-radius:5px;padding:4px 12px;cursor:pointer;background:transparent;color:var(--con-mut)}
+.cbtns .go{background:#3b73c4;color:#fff;font-weight:600}
+.cbtns .go.draft{background:#c58a12}
+.cbtns .go.done{background:#2f9e5d}
+.rep{padding:12px 16px 16px;color:var(--con-ink);font:13.5px/1.6 var(--mono);max-height:70vh;overflow:auto}
+.rep div{white-space:pre-wrap;word-break:break-word}
+.rep b{color:#fff;font-weight:700}
+.rep .t{font:700 18px/1.4 var(--sans);color:#fff;margin:4px 0 2px}
+.rep .h{font:700 15.5px/1.4 var(--sans);color:#fff;margin-top:12px}
+.rep .gap{height:.45em}
+.cbtns button.done:not(.go){color:#6fd39a}
+.foot{color:var(--mut);font-size:12.5px;padding:0 4px}
+</style>
+</head>
+<body>
+
+<div class="bar"><div class="bar-in">
+  <span class="brand">QA Report Tool</span>
+  <select class="type" id="cat" aria-label="Report group"></select>
+  <select class="type" id="type" aria-label="Report format"></select>
+  <div class="prog"><div class="track"><div class="fill" id="fill"></div></div><span class="count" id="count"></span></div>
+  <span class="verdict" id="verdict"></span>
+</div></div>
+
+<div class="wrap">
+  <div class="sheet" id="sheet"></div>
+  <aside class="side">
+    <div class="miss" id="miss" hidden></div>
+    <div class="console">
+      <div class="chead"><span>Report preview</span>
+        <div class="cbtns"><button id="reset" type="button">Clear this ticket</button><button id="copytxt" type="button">Copy plain</button><button id="copy" class="go" type="button">Copy report</button></div>
+      </div>
+      <div class="rep" id="report"></div>
+    </div>
+    <div class="foot">Copy report pastes real bold and headings into Jira and Slack. Copy plain gives text only, with bold letters that still show in any chat. Ticket and build stay the same when you switch between reports (Sanity and KVK have their own). Check results save in this browser, one draft per report type. Empty values show as [__].</div>
+  </aside>
+</div>
+
+<script>
+(function(){
+'use strict';
+
+var KEY = 'qa-report-tool-v2', OLDKEY = 'qa-report-fund-v1';
+var ENVS = ['design4','design5','staging2','dev3'];
+var PHONES = ['iPad Gen 11','iPhone 13','Pixel 10','Samsung Galaxy S25 FE'];
+var PC = 'MacBook - Chrome';
+var SCORING = [
+  ['','Select a type'],['login','Login daily'],['mission','Complete missions'],
+  ['monsters','Defeat monsters'],['exchange','Exchange points'],['spend','Spend resource'],['other','Other']
+];
+var PLAT3 = [['android','Android'],['ios','iOS'],['webgl','WebGL']];
+var PLAT4 = PLAT3.concat([['webstore','Web Store']]);
+
+/* ---------- small helpers ---------- */
+function empty(x){ return !(x!=null && String(x).trim()); }
+function B(t){
+  var o = '';
+  for(var i=0;i<t.length;i++){
+    var c = t.charCodeAt(i);
+    if(c>=65 && c<=90) o += String.fromCodePoint(0x1D5D4+c-65);
+    else if(c>=97 && c<=122) o += String.fromCodePoint(0x1D5EE+c-97);
+    else if(c>=48 && c<=57) o += String.fromCodePoint(0x1D7EC+c-48);
+    else o += t.charAt(i);
+  }
+  return o;
+}
+/* turn the Unicode-bold text back into runs, so the preview and the rich copy can use real bold */
+function boldRuns(line){
+  var parts = [];
+  Array.from(line).forEach(function(ch){
+    var cp = ch.codePointAt(0), a = ch, b = false;
+    if(cp>=0x1D5D4 && cp<=0x1D5ED){ a = String.fromCharCode(65+cp-0x1D5D4); b = true; }
+    else if(cp>=0x1D5EE && cp<=0x1D607){ a = String.fromCharCode(97+cp-0x1D5EE); b = true; }
+    else if(cp>=0x1D7EC && cp<=0x1D7F5){ a = String.fromCharCode(48+cp-0x1D7EC); b = true; }
+    var last = parts[parts.length-1];
+    if(last && last.b===b) last.t += a; else parts.push({t:a,b:b});
+  });
+  // a lone space between two bold words belongs to the bold run
+  for(var i=1;i<parts.length-1;i++){
+    if(!parts[i].b && parts[i].t===' ' && parts[i-1].b && parts[i+1].b){
+      parts[i-1].t += ' '+parts[i+1].t; parts.splice(i,2); i--;
+    }
+  }
+  return parts;
+}
+var HEADS = ['Checklist tested','Items verified','Issue','Issues','Note for retest','Devices tested','Overall result','Post-merge','After split (unmerge)'];
+function lineKind(parts,line){
+  var whole = plainOf(parts);
+  if(/:$/.test(whole) && parts.some(function(p){return p.b;}) && parts.every(function(p){ return p.b || !/[A-Za-z0-9]/.test(p.t); }) && HEADS.indexOf(whole.slice(0,-1))>=0) return 'h';
+  if(parts.length>1 && !parts[0].b && /^\d+\. $/.test(parts[0].t) && parts[1].b) return 'h';
+  if(line.indexOf(':')<0 && line.charAt(0)!=='\u2022' &&
+     parts.some(function(p){return p.b;}) && parts.every(function(p){return p.b || !/[A-Za-z0-9]/.test(p.t);})) return 't';
+  return '';
+}
+function plainOf(parts){ return parts.map(function(p){return p.t;}).join(''); }
+function esc(x){ return x.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function toHTML(text){
+  var out = [], buf = [];
+  function flush(){ if(buf.length){ out.push('<p>'+buf.join('<br>')+'</p>'); buf = []; } }
+  text.split('\n').forEach(function(line){
+    if(!line){ flush(); return; }
+    var parts = boldRuns(line), k = lineKind(parts,line);
+    if(k==='t'){ flush(); out.push('<h3>'+esc(plainOf(parts))+'</h3>'); }
+    else if(k==='h'){ flush(); out.push('<h4>'+esc(plainOf(parts))+'</h4>'); }
+    else {
+      var html = parts.map(function(p){ return p.b ? '<b>'+esc(p.t)+'</b>' : esc(p.t); }).join('');
+      buf.push(html.replace(/^( +)/,function(m){ return '&nbsp;'.repeat(m.length); }));
+    }
+  });
+  flush();
+  return out.join('');
+}
+function v(x){ x = (x==null?'':String(x)).trim(); return x ? x : '[__]'; }
+function linesOf(t){
+  return String(t||'').split('\n').map(function(x){ return x.replace(/^\s*(?:[-*\u2022]\s*)+/,'').trim(); }).filter(Boolean);
+}
+function cleanLine(x){
+  return String(x).replace(/\[([^\]]+)\]\(https?:\/\/[^)]*\)/g,'$1')
+    .replace(/https?:\/\/\S*\/browse\/([A-Z][A-Z0-9]+-\d+)\S*/g,'$1')
+    .replace(/\s+/g,' ').trim();
+}
+function platList(list){
+  var a = [];
+  list.forEach(function(p){ if(S.f.plat[p[0]]) a.push(p[1]); });
+  if(!a.length) return '[__]';
+  if(a.length===1) return a[0];
+  if(a.length===2) return a[0]+' and '+a[1];
+  return a.slice(0,-1).join(', ')+', and '+a[a.length-1];
+}
+
+/* ---------- shared row definitions ---------- */
+var R_NOTE = {id:'note', n:2, g:0, title:'Ticket note (optional)', short:'Ticket note',
+  expect:'Optional. If the ticket has a Note with extra instructions, it is one more thing to check: do it, then mark Pass. No note in the ticket: mark N/A and it stays out of the report.',
+  fields:[{t:'area',p:'f.ticketNote',label:'Note from the ticket (one instruction per line)',ph:'Paste the extra instructions',wide:1}]};
+function noteLines(chk){
+  var l = linesOf(S.f.ticketNote);
+  return chk('note',(l.length?l:['[__]']).map(function(x){ return cleanLine(x).replace(/[.\s]+$/,'')+' \u2014 checked and confirmed.'; }));
+}
+var R_CAL = {id:'calendar', n:3, g:0, title:'Calendar setup', short:'Calendar', ev:'photo',
+  expect:'The calendar setup (ID, program name, tag, time) matches KM design. One screenshot of KM design next to the Jira data is enough. A mismatch: report back.'};
+function rowPrep(n){
+  return {id:'prep', n:n, g:0, title:'Prepare accounts', test:false, prep:1,
+    expect:'Set up the event, then log in with these accounts and test.'};
+}
+
+/* ---------- the report types ---------- */
+var TYPES = {};
+
+/* ===== FUND ===== */
+TYPES.fund = {
+  label:'Fund', dynamic:true,
+  groups:['Before testing: data checks','In-game testing'],
+  blankF:function(){ return {eventId:'',swid:'',ticketNote:'',loot:'',scoringType:'',quest:'',missionFeed:false,missionName:'',
+    unlock:'',milestones:'',limit:'max 1',plat:{android:false,ios:false,webgl:false,webstore:false},accountsReady:false}; },
+  rows:[
+    {id:'info', n:1, g:0, title:'Ticket info and SWID', short:'Ticket info / SWID',
+     expect:'The ticket has the SWID (Silver and Gold offer) and the Event ID, and the SWID is active. Anything missing: stop and report back.',
+     fields:[{t:'text',p:'f.eventId',label:'Event ID',ph:'ev.xxx',mono:1},{t:'text',p:'f.swid',label:'SWID',ph:'sw.xxx',mono:1}]},
+    R_NOTE, R_CAL,
+    {id:'eventid', n:4, g:0, title:'Event ID setup', short:'Event ID setup',
+     expect:'The event sets up successfully. That is a smoke pass, no screenshot needed.'},
+    {id:'lootdata', n:5, g:0, title:'Loot data against the design sheet', short:'Loot data',
+     expect:'Main rewards match the design sheet, and every KL bracket has complete data (the data can be wrong against the design). No screenshot needed. Type or paste the loot, one line per KL bracket.',
+     fields:[{t:'area',p:'f.loot',label:'Loot (paste from the design sheet)',ph:'11-20: gold x1000, mat.xxx\n21-40: gold x2000, mat.xxx',wide:1,mono:1}]},
+    {id:'scoredata', n:6, g:0, title:'Scoring method', short:'Scoring method',
+     expect:'Identify the fund type and its quest. Daily login needs login only, no tasks.',
+     fields:[{t:'select',p:'f.scoringType',label:'Fund type'},{t:'text',p:'f.quest',label:'Quest or how points are earned',ph:'e.g. defeat enemy armies'}]},
+    rowPrep(7),
+    {id:'unlock', n:8, g:1, title:'Unlock level', short:'Unlock level',
+     expect:'The account 1 level below does not see the event. The account at the exact level does. The evidence is the per-KL photos in the Loot in game check.',
+     fields:[{t:'text',p:'f.unlock',label:'Unlock level (from the ticket)',ph:'11',num:1}]},
+    {id:'art', n:9, g:1, title:'Art and LOC', short:'Art / LOC', ev:'photo',
+     expect:'Banner, text, event name and reward icons match the design.'},
+    {id:'lootgame', n:10, g:1, title:'Loot in game', short:'Loot in game', ev:'one photo per KL bracket',
+     expect:'Each KL bracket shows the right items, and all of them.'},
+    {id:'scoregame', n:11, g:1, title:'Scoring in game', short:'Scoring in game', ev:'video',
+     expect:'Play one basic flow as a user, then complete the rest in full (cheat is fine) to reach every milestone.'},
+    {id:'milestone', n:12, g:1, title:'Milestones and claim', short:'Milestones / claim',
+     expect:'Claim every milestone. The total rewards after all claims are correct.',
+     fields:[
+       {t:'text',p:'f.milestones',label:'Milestone count',ph:'7',num:1},
+       {t:'check',p:'f.missionFeed',row:'missionfeed',label:'This fund receives points from a Mission event (tick it and a check for it appears)'},
+       {t:'text',p:'f.missionName',label:'Mission event that feeds this fund',ph:'e.g. mission event name',wide:1}]},
+    {id:'missionfeed', n:0, g:1, title:'Points from the Mission event', short:'Mission point feed', ev:'video',
+     show:function(){ return !!S.f.missionFeed; },
+     expect:'Complete a mission task in the Mission event. The mission points arrive in this fund and count toward its milestones, so they can be claimed.'},
+    {id:'purchase', n:13, g:1, title:'Purchase', short:'Purchase', ev:'video and photo',
+     expect:'The pack displays correctly, the purchase succeeds, and the limit holds. A fund has no Web Store.',
+     fields:[{t:'plat',list:PLAT3},{t:'text',p:'f.limit',label:'Purchase limit',ph:'max 1'}]},
+    {id:'logic', n:14, g:1, title:'Silver and Gold logic', short:'Silver / Gold logic', ev:'video',
+     expect:'Buy Gold: it also gives the Silver rewards. Buy Silver: Silver rewards only. Gold-only rewards show separately. Buy both packs to prove it.'},
+    {id:'regress', n:15, g:1, title:'Regression', short:'Regression',
+     expect:'Restart the game. The event and the claim state stay intact.'}
+  ],
+  missing:function(m){
+    var f = S.f;
+    if(empty(f.eventId)) m.push('Event ID');
+    if(empty(f.swid)) m.push('SWID');
+    if(!linesOf(f.loot).length) m.push('Loot (type or paste it in the Loot data check)');
+    if(empty(f.scoringType)) m.push('Fund type (scoring)');
+    if(empty(f.unlock)) m.push('Unlock level');
+    if(empty(f.milestones)) m.push('Milestone count');
+    if(empty(f.limit)) m.push('Purchase limit');
+    if(f.missionFeed && empty(f.missionName)) m.push('Mission event that feeds this fund');
+    if(S.s.purchase==='pass' && !(f.plat.android&&f.plat.ios&&f.plat.webgl)) m.push('Purchase is Pass but not all platforms are ticked');
+  },
+  prep:function(){
+    var out = [];
+    var kls = linesOf(S.f.loot).map(function(x){
+      var m = x.match(/^(?:KL\s*)?(\d+\s*[-\u2013]\s*\d+|\d+\s*\+)/i);
+      return m ? m[1].replace(/\s+/g,'') : '';
+    }).filter(Boolean);
+    if(kls.length) kls.forEach(function(k){ out.push('1 account in KL '+k); });
+    else out.push('1 account per KL bracket (paste the loot in the Loot data check)');
+    out.push(unlockAccounts());
+    return out;
+  },
+  report:function(chk){
+    var f = S.f, info = S.info, sec = [];
+    sec.push(['Schedule & Duration', cat(
+      chk('eventid',B('Event ID')+': '+v(f.eventId)+' \u2014 event set up successfully.'),
+      chk('info',B('StoreWindowID')+': '+v(f.swid)+' \u2014 verified and activated correctly.'),
+      chk('calendar','Calendar setup matches KM design \u2014 confirmed.')
+    )]);
+    sec.push(['Ticket Note', noteLines(chk)]);
+    sec.push(['Unlock Condition', chk('unlock','The event is hidden for an account 1 level below and visible at level '+v(f.unlock)+'+ \u2014 confirmed.')]);
+    sec.push(['Art & LOC', chk('art','Banner, texts, event name ('+v(info.ticket)+'), and reward icons display correctly.')]);
+
+    var lootLines = linesOf(f.loot), lootPass;
+    if(!lootLines.length) lootPass = ['Loot data matches the design sheet. Rewards: [__]'];
+    else if(lootLines.length===1) lootPass = ['Loot data matches the design sheet: '+lootLines[0].replace(/[.\s]+$/,'')+'.'];
+    else {
+      lootPass = ['Loot data matches the design sheet:'];
+      lootLines.forEach(function(x){ lootPass.push('   \u2022 '+x); });
+      lootPass.push('Every KL bracket has complete data.');
+    }
+    sec.push(['Loot Profile & Rewards', cat(
+      chk('lootdata',lootPass),
+      chk('lootgame','Rewards display correctly and completely'+(lootLines.length>1?' for each KL bracket':'')+'.')
+    )]);
+
+    var q = empty(f.quest) ? '' : ' \u2014 '+f.quest.trim();
+    var scoreLabel = (SCORING.filter(function(o){return o[0]===f.scoringType;})[0]||['',''])[1] || '[__]';
+    var scorePass = f.scoringType==='login'
+      ? 'Rewards are granted correctly upon daily login (login only \u2014 no tasks required).'
+      : 'Points are scored correctly: one basic flow played as a user, then full completion \u2014 all milestones reached.';
+    sec.push(['Milestone & Claim', cat(
+      chk('scoredata',B('Scoring')+': '+scoreLabel+q+' \u2014 matches design.'),
+      chk('scoregame',scorePass),
+      chk('milestone',v(f.milestones)+' milestone tiers display correctly. Each milestone is claimable, and the total rewards after claiming all milestones match design.'),
+      chk('missionfeed','Mission points from '+v(f.missionName)+' feed into this fund and count toward its milestones \u2014 confirmed.')
+    )]);
+    sec.push(['Purchase Logic', cat(
+      chk('purchase',['Purchase completed successfully on '+platList(PLAT3)+'.',B('Purchase limit')+': '+v(f.limit)+' \u2014 confirmed.']),
+      chk('logic','Gold pass includes the Silver rewards; Silver pass has Silver rewards only; Gold-only rewards display separately \u2014 confirmed.')
+    )]);
+    sec.push(['Regression', chk('regress','Restarted the game \u2014 the event and claim state stay intact.')]);
+    return {noun:'event', title:'EVENT FUND TEST REPORT', sec:sec};
+  }
+};
+
+/* ===== OFFER ===== */
+TYPES.offer = {
+  label:'Offer',
+  groups:['Before testing: data checks','In-game testing'],
+  blankF:function(){ return {swids:'',ticketNote:'',mainItem:'',secondary:'',packs:'',listPacks:false,
+    unlock:'',limit:'',plat:{android:false,ios:false,webgl:false,webstore:false},accountsReady:false}; },
+  rows:[
+    {id:'info', n:1, g:0, title:'Ticket info and SWID', short:'Ticket info / SWID',
+     expect:'The ticket has the SWID(s), and each one is active (smoke pass). Anything missing: stop and report back.',
+     fields:[{t:'area',p:'f.swids',label:'SWID (one per line)',ph:'sw.xxx',wide:1,mono:1}]},
+    R_NOTE, R_CAL,
+    {id:'packdata', n:4, g:0, title:'Pack data against the design', short:'Pack data',
+     expect:'Design and loot data agree on pack names, prices, items and quantities. The main item is what the pack sells; every other item only needs to match the design. If the amounts change by KL, compare each KL. No screenshot needed.',
+     fields:[
+       {t:'area',p:'f.mainItem',label:'Main item (what the pack sells)',ph:'Token name (mat.xxx)',wide:1,mono:1},
+       {t:'text',p:'f.secondary',label:'Secondary items (optional)',ph:'gold, BEQ XP',wide:1},
+       {t:'area',p:'f.packs',label:'Packs (optional, one per line)',ph:'$10 | Build Pack | limit 2\n$20 | Build Pack | limit 2',wide:1,mono:1},
+       {t:'check',p:'f.listPacks',label:'Include the pack list in the report'}]},
+    rowPrep(5),
+    {id:'unlock', n:6, g:1, title:'Unlock level', short:'Unlock level',
+     expect:'The account 1 level below does not see the offer. The account at the exact level does.',
+     fields:[{t:'text',p:'f.unlock',label:'Unlock level (from the data)',ph:'11',num:1}]},
+    {id:'art', n:7, g:1, title:'Art and LOC', short:'Art / LOC', ev:'photo',
+     expect:'Banner, text, offer name, pack names and prices match the design.'},
+    {id:'store', n:8, g:1, title:'Store location', short:'Store location', ev:'photo',
+     expect:'The offer shows in the right tab or section of the in-game IAP store and the Web Store. Mark N/A if the ticket has no placement rule.'},
+    {id:'content', n:9, g:1, title:'Pack contents in game', short:'Pack contents', ev:'one photo per KL if amounts vary',
+     expect:'Each pack shows the main item and the other items with the right quantities. If the amounts change by KL, check each KL.'},
+    {id:'purchase', n:10, g:1, title:'Purchase on every platform', short:'Purchase', ev:'video',
+     expect:'Buy every pack on each platform. Each shows the right price and the purchase succeeds. Use a separate account per platform, because the limit is shared across platforms.',
+     fields:[{t:'plat',list:PLAT4}]},
+    {id:'limit', n:11, g:1, title:'Purchase limit per pack', short:'Purchase limit', ev:'video',
+     expect:'Buy a pack up to its limit, and the next attempt is blocked. Limits are per pack (some packs allow 1, others 2). If the limit changes by week, check each week.',
+     fields:[{t:'text',p:'f.limit',label:'Purchase limit per pack (as in the data)',ph:'$5, $10: 1; $20, $50, $100: 2',wide:1}]},
+    {id:'sync', n:12, g:1, title:'Limit sync across platforms', short:'Limit sync', ev:'video',
+     expect:'Use one account and any one pack. Buy on one platform and the remaining count drops on every other platform. Example: a $10 pack with limit 2. Buy once on Android and the others show 1 left. Buy once on iOS and all show none left.'},
+    {id:'regress', n:13, g:1, title:'Regression', short:'Regression',
+     expect:'Restart the game. Purchased counts and remaining limits stay intact.'}
+  ],
+  missing:function(m){
+    var f = S.f;
+    if(!linesOf(f.swids).length) m.push('SWID');
+    if(empty(f.mainItem)) m.push('Main item (what the pack sells)');
+    if(empty(f.unlock)) m.push('Unlock level');
+    if(empty(f.limit)) m.push('Purchase limit per pack');
+    if(S.s.purchase==='pass' && !(f.plat.android&&f.plat.ios&&f.plat.webgl&&f.plat.webstore)) m.push('Purchase is Pass but not all 4 platforms are ticked');
+  },
+  prep:function(){
+    return [
+      '4 accounts, one per platform (Android, iOS, WebGL, Web Store), to buy every pack',
+      '1 more account for the limit sync test',
+      unlockAccounts(),
+      'If pack amounts change by KL: add 1 account per KL bracket'
+    ];
+  },
+  report:function(chk){
+    var f = S.f, info = S.info, sec = [];
+    var sw = linesOf(f.swids), swPass;
+    if(sw.length<=1) swPass = B('StoreWindowID')+': '+v(sw[0])+' \u2014 verified and activated correctly.';
+    else { swPass = [B('StoreWindowIDs')+' verified and activated correctly:']; sw.forEach(function(x){ swPass.push('   \u2022 '+x); }); }
+    sec.push(['Schedule & Duration', cat(
+      chk('info',swPass),
+      chk('calendar','Calendar setup matches KM design \u2014 confirmed.')
+    )]);
+    sec.push(['Ticket Note', noteLines(chk)]);
+    sec.push(['Unlock Condition', chk('unlock','The offer is hidden for an account 1 level below and visible at level '+v(f.unlock)+'+ \u2014 confirmed.')]);
+    sec.push(['Art & LOC', chk('art','Banner, texts, offer name ('+v(info.ticket)+'), pack names, and prices display correctly.')]);
+
+    var packs = linesOf(f.packs), n = packs.length, mains = linesOf(f.mainItem), packPass = [];
+    if(mains.length<=1) packPass.push(B('Main item')+': '+v(mains[0])+' \u2014 matches design.');
+    else {
+      packPass.push(B('Main items')+' \u2014 match design:');
+      mains.forEach(function(x){ packPass.push('   \u2022 '+x); });
+    }
+    if(!empty(f.secondary)) packPass.push(B('Secondary items')+' ('+f.secondary.trim()+') match design.');
+    packPass.push(n===1 ? 'The pack matches the design (name, price, items, and quantities) \u2014 confirmed.'
+                        : 'All '+(n?n+' ':'')+'packs match the design (names, prices, items, and quantities) \u2014 confirmed.');
+    if(f.listPacks && n) packs.forEach(function(x){ packPass.push('   \u2022 '+x); });
+    sec.push(['Offer Design & Contents', cat(
+      chk('packdata',packPass),
+      chk('store','The offer appears in the correct section of the in-game IAP store and the Web Store \u2014 confirmed.'),
+      chk('content','Pack contents display correctly: the main item and all other items and quantities match design.')
+    )]);
+    sec.push(['Purchase Logic', cat(
+      chk('purchase','Every pack was purchased successfully on '+platList(PLAT4)+'.'),
+      chk('limit',B('Purchase limit per pack')+': '+v(f.limit)+' \u2014 confirmed.'),
+      chk('sync','The purchase limit syncs across platforms for the same account \u2014 confirmed.')
+    )]);
+    sec.push(['Regression', chk('regress','Restarted the game \u2014 purchased counts and remaining limits stay intact.')]);
+    return {noun:'offer', title:'OFFER TEST REPORT', sec:sec};
+  }
+};
+
+/* ===== KVK MERGE / SPLIT ===== */
+var KVK_POST = [
+  'KVK Prep Events progression carried over correctly',
+  'Both the active shard war event and the ended prep event screens were accessible',
+  'Daily Goals (Hidden)',
+  'Funds/Battlepass/Missions progression carried over',
+  'Messages & Reports were carried over to the merged shard',
+  'Players got the 3 Day Peace Shield',
+  'Player spawns correctly on both sides of the KVK map',
+  'Players have their home shard tags',
+  'Players on each shard were assigned correctly to the red and blue teams'
+];
+var KVK_SPLIT = [
+  'No issues observed. Battlepass, funds, events and Missions progression carried over successfully without inconsistencies.',
+  'The Shard Showdown reward screen is accessible to players to claim their unclaimed rewards on the home shard.',
+  'Players returned to their home shard without any issues.'
+];
+var KVK_USUAL = 'The test went well. KVK Prep events and Battlepass/Funds progression transferred correctly to the merged shard and home shard after the split.';
+function mergeLine(x){
+  var m = x.match(/^(.*?)\s*(?:-->|->|\u2192|=>)\s*(.+)$/);
+  if(!m) return x.trim();
+  return m[1].split(/[\/,\s]+/).filter(Boolean).join(' / ')+' --> '+m[2].trim();
+}
+TYPES.kvk = {
+  label:'KVK merge/split', env:'staging2', noHeader:true, noCommon:true, dynamic:true,
+  groups:['KVK merge and split'],
+  blankF:function(){ return {calendar:'',merges:'',overall:'',issues:'',runbook:'',pending:'',
+    post:KVK_POST.map(function(){ return false; }), split:KVK_SPLIT.map(function(){ return false; }),
+    plat:{android:false,ios:false,webgl:false,webstore:false},accountsReady:false}; },
+  rows:[
+    {id:'test', n:0, g:0, title:'The test', test:false,
+     expect:'List every merge in the test, one per line: the home shards, an arrow, then the KVK shard (for example a001 / a002 --> kvk001). The tool tidies the slashes and arrows.',
+     fields:[
+       {t:'select',p:'info.env',label:'Environment',opts:ENVS},
+       {t:'text',p:'f.calendar',label:'KVK test calendar (optional)',ph:'old KVK test calendar'},
+       {t:'area',p:'f.merges',label:'Merges (one per line)',ph:'a001 / a002 --> kvk001\na003 / a004 --> kvk002',wide:1,mono:1}]},
+    {id:'overall', n:0, g:0, title:'Overall result', test:false,
+     expect:'Write the result in your own words. It does not change by itself when there are issues.',
+     fields:[{t:'overall',p:'f.overall',label:'Overall result',usual:KVK_USUAL,ph:KVK_USUAL}]},
+    {id:'post', n:0, g:0, title:'Post-merge', test:false,
+     expect:'Tick each check you confirmed: only ticked checks go into the report. A check that failed stays unticked and goes into Issues.',
+     fields:[{t:'ticks',key:'post',items:KVK_POST}]},
+    {id:'issues', n:0, g:0, title:'Issues', test:false,
+     expect:'Only if something went wrong: the problem, the cause if you know it, and the bug ticket if you create one. Nothing to report: leave it empty and the section is left out.',
+     fields:[{t:'area',p:'f.issues',label:'Issues (one per line)',ph:'The Objective screen is broken on the merged shard if the player has completed all objectives. Creating a bug ticket for this.',wide:1}]},
+    {id:'split', n:0, g:0, title:'After split (unmerge)', test:false,
+     expect:'Merge and split are one combo, so this section is always in the report. Nothing ticked: the report says the split test is still to run.',
+     fields:[{t:'ticks',key:'split',items:KVK_SPLIT}]},
+    {id:'extra', n:0, g:0, title:'Runbook and pending', test:false,
+     expect:'Both are optional. A line is only in the report when you fill it.',
+     fields:[
+       {t:'text',p:'f.runbook',label:'Runbook link',ph:'https://...',wide:1},
+       {t:'area',p:'f.pending',label:'Pending (one per line)',ph:'a005 / a006 --> kvk003 (We will test this tomorrow)',wide:1}]}
+  ],
+  progress:function(){
+    var f = S.f, done = 0, total = KVK_POST.length + KVK_SPLIT.length;
+    (f.post||[]).forEach(function(x){ if(x) done++; });
+    (f.split||[]).forEach(function(x){ if(x) done++; });
+    if(linesOf(f.issues).length) return {done:done,total:total,text:'Issues noted',cls:'bad'};
+    if(done===total) return {done:done,total:total,text:'All ticked',cls:'ok'};
+    return {done:done,total:total,text:'In progress',cls:''};
+  },
+  missing:function(m){
+    var f = S.f;
+    if(!linesOf(f.merges).length) m.push('Merges (home shards --> KVK shard)');
+    if(empty(f.overall)) m.push('Overall result');
+    var np = (f.post||[]).filter(function(x){ return !x; }).length;
+    if(np) m.push('Post-merge: '+np+' check'+(np>1?'s':'')+' not ticked (tick them, or describe the problem in Issues)');
+    var ns = (f.split||[]).filter(function(x){ return x; }).length;
+    if(!ns) m.push('After split: nothing ticked, so the report says the split test is still to run');
+    else if(ns<KVK_SPLIT.length) m.push('After split: '+(KVK_SPLIT.length-ns)+' check'+(KVK_SPLIT.length-ns>1?'s':'')+' not ticked');
+  },
+  report:function(){
+    var f = S.f, i = S.info, L = [];
+    var merges = linesOf(f.merges).map(mergeLine);
+    L.push('Hey team,');
+    L.push('');
+    L.push('I just completed the KVK merge/unmerge test on '+i.env+(empty(f.calendar) ? '' : ' with the '+f.calendar.trim().replace(/^the\s+/i,''))+'.');
+    L.push(merges.length ? merges.join(' & ') : '[__]');
+    L.push('');
+    L.push(B('Overall result')+':');
+    L.push(empty(f.overall) ? '[__]' : f.overall.trim());
+    L.push('');
+    L.push(B('Post-merge')+':');
+    L.push('');
+    var ticked = KVK_POST.filter(function(x,k){ return f.post && f.post[k]; });
+    if(ticked.length) ticked.forEach(function(x){ L.push('\u2022 '+x); }); else L.push('\u2022 [__ nothing ticked yet __]');
+    L.push('');
+    var issues = linesOf(f.issues);
+    if(issues.length){
+      L.push(B('Issues')+':'); L.push('');
+      issues.forEach(function(x){ L.push('\u2022 '+x); });
+      L.push('');
+    }
+    L.push(B('After split (unmerge)')+':');
+    L.push('');
+    var sp = KVK_SPLIT.filter(function(x,k){ return f.split && f.split[k]; });
+    if(sp.length) sp.forEach(function(x){ L.push('\u2022 '+x); }); else L.push('\u2022 The split (unmerge) test is still to run.');
+    L.push('');
+    if(!empty(f.runbook)){ L.push(B('Runbook')+': '+f.runbook.trim()); L.push(''); }
+    linesOf(f.pending).forEach(function(x){ L.push(B('Pending')+': '+x); });
+    while(L.length && L[L.length-1]==='') L.pop();
+    return {raw:true, lines:L};
+  }
+};
+
+/* ===== GACHA ===== */
+function klList(text){
+  return linesOf(text).map(function(x){
+    var m = x.match(/^(?:KL\s*)?(\d+\s*[-\u2013]\s*\d+|\d+\s*\+)/i);
+    return m ? m[1].replace(/\s+/g,'') : '';
+  }).filter(Boolean);
+}
+TYPES.gacha = {
+  label:'Gacha', dynamic:true,
+  groups:['Before testing: data checks','In-game testing'],
+  blankF:function(){ return {swids:'',ticketNote:'',token:'',loot:'',unlock:'',season:'',mustHave:'',mustNot:'',
+    plat:{android:false,ios:false,webgl:false,webstore:false},accountsReady:false}; },
+  rows:[
+    {id:'info', n:0, g:0, title:'Ticket info and SWID', short:'Ticket info / SWID',
+     expect:'The ticket has the SWID, and the SWID is active (smoke pass). Anything missing: stop and report back.',
+     fields:[{t:'area',p:'f.swids',label:'SWID (one per line)',ph:'sw.xxx',wide:1,mono:1}]},
+    R_NOTE,
+    {id:'calendar', n:0, g:0, title:'Calendar setup and shard tags', short:'Calendar / shard tags', ev:'photo',
+     expect:'The calendar setup (ID, program name, tag, time) and the shard tags match KM design. One screenshot of KM design next to the Jira data is enough. A mismatch: report back.'},
+    {id:'token', n:0, g:0, title:'Token that opens the gacha', short:'Gacha token',
+     expect:'The token that opens this gacha is the one in the design. Enter its ID and confirm it is right.',
+     fields:[{t:'text',p:'f.token',label:'Token ID',ph:'mat.xxx',mono:1,wide:1}]},
+    {id:'lootdata', n:0, g:0, title:'Loot data against the design sheet', short:'Loot data',
+     expect:'The loot data matches the design sheet, and every KL bracket has complete data. A rule for one bracket goes on its own line, for example 11-20: mat.aaa (no mat.bbb). No screenshot needed.',
+     fields:[{t:'area',p:'f.loot',label:'Loot per KL bracket (paste from the design sheet, one line per bracket)',ph:'11-20: gold x1000, mat.aaa\n21-40: gold x2000, mat.bbb',wide:1,mono:1}]},
+    rowPrep(0),
+    {id:'unlock', n:0, g:1, title:'Unlock level', short:'Unlock level',
+     expect:'The account 1 level below does not see the gacha. The account at the exact level does.',
+     fields:[{t:'text',p:'f.unlock',label:'Unlock level (from the ticket)',ph:'21',num:1}]},
+    {id:'art', n:0, g:1, title:'Art and LOC', short:'Art / LOC', ev:'photo',
+     expect:'Banner, text, event name and reward icons match the design.'},
+    {id:'lootgame', n:0, g:1, title:'Loot and pool in game', short:'Loot and pool', ev:'one photo per KL bracket',
+     expect:'Each KL bracket shows the right items, and all of them. The pool holds only the items of its season: nothing from another season (a season 1 gacha cannot show a season 2 item). Items that must appear are there, and items that must not appear are absent.',
+     fields:[
+       {t:'text',p:'f.season',label:'Season (optional)',ph:'Season 1'},
+       {t:'area',p:'f.mustHave',label:'Must appear in the pool (optional, one per line)',ph:'Item A',wide:1},
+       {t:'area',p:'f.mustNot',label:'Must not appear in the pool (optional, one per line)',ph:'Item B',wide:1}]},
+    {id:'pull', n:0, g:1, title:'Pull with the token', short:'Gacha pull', ev:'video',
+     expect:'Open the gacha with the token. Each pull gives an item from the pool of that KL (for example the new champion shards), never an item outside it.'},
+    {id:'regress', n:0, g:1, title:'Regression', short:'Regression',
+     expect:'Restart the game. The gacha and its pool stay intact.'}
+  ],
+  missing:function(m){
+    var f = S.f;
+    if(!linesOf(f.swids).length) m.push('SWID');
+    if(empty(f.token)) m.push('Token ID');
+    if(!linesOf(f.loot).length) m.push('Loot per KL bracket');
+    if(empty(f.unlock)) m.push('Unlock level');
+  },
+  prep:function(){
+    var out = [], k = klList(S.f.loot);
+    if(k.length) k.forEach(function(x){ out.push('1 account in KL '+x); });
+    else out.push('1 account per KL bracket (paste the loot in the Loot data check)');
+    out.push(unlockAccounts());
+    out.push('Give each account enough tokens to pull');
+    return out;
+  },
+  report:function(chk){
+    var f = S.f, info = S.info, sec = [];
+    var sw = linesOf(f.swids), swPass;
+    if(sw.length<=1) swPass = B('StoreWindowID')+': '+v(sw[0])+' \u2014 verified and activated correctly.';
+    else { swPass = [B('StoreWindowIDs')+' verified and activated correctly:']; sw.forEach(function(x){ swPass.push('   \u2022 '+x); }); }
+    sec.push(['Schedule & Duration', cat(
+      chk('info',swPass),
+      chk('calendar','Calendar setup and shard tags match KM design \u2014 confirmed.')
+    )]);
+    sec.push(['Ticket Note', noteLines(chk)]);
+    sec.push(['Unlock Condition', chk('unlock','The gacha is hidden for an account 1 level below and visible at level '+v(f.unlock)+'+ \u2014 confirmed.')]);
+    sec.push(['Art & LOC', chk('art','Banner, texts, event name ('+v(info.ticket)+'), and reward icons display correctly.')]);
+
+    var lootLines = linesOf(f.loot), lootPass;
+    if(!lootLines.length) lootPass = ['Loot data matches the design sheet. Rewards: [__]'];
+    else if(lootLines.length===1) lootPass = ['Loot data matches the design sheet: '+lootLines[0].replace(/[.\s]+$/,'')+'.'];
+    else {
+      lootPass = ['Loot data matches the design sheet:'];
+      lootLines.forEach(function(x){ lootPass.push('   \u2022 '+x); });
+      lootPass.push('Every KL bracket has complete data.');
+    }
+    var poolPass = ['Rewards display correctly and completely'+(lootLines.length>1?' for each KL bracket':'')+'.',
+      'The pool shows only '+(empty(f.season) ? 'the items of its season' : f.season.trim()+' items')+'; no items from other seasons appear \u2014 confirmed.'];
+    var have = linesOf(f.mustHave), not = linesOf(f.mustNot);
+    if(have.length) poolPass.push('Items that must appear are in the pool: '+have.join(', ')+'.');
+    if(not.length) poolPass.push('Items that must not appear are absent from the pool: '+not.join(', ')+'.');
+    sec.push(['Loot Profile & Rewards', cat(chk('lootdata',lootPass), chk('lootgame',poolPass))]);
+
+    sec.push(['Gacha Function', cat(
+      chk('token','The token used for this gacha is: '+v(f.token)+' \u2014 confirmed.'),
+      chk('pull','Pulling with the token gives items from the pool for each KL, as designed \u2014 confirmed.')
+    )]);
+    sec.push(['Regression', chk('regress','Restarted the game \u2014 the gacha and its pool stay intact.')]);
+    return {noun:'event', title:'EVENT GACHA TEST REPORT', sec:sec};
+  }
+};
+
+/* ===== SANITY (regular and hotfix) ===== */
+var FLOWS = ['NUX','Shop','Store','Map','Battle','Mining','Events'];
+TYPES.sanity = {
+  label:'Sanity', env:'staging2', noHeader:true, noCommon:true,
+  groups:['Sanity details'],
+  blankF:function(){
+    var fl = {}; FLOWS.forEach(function(x){ fl[x] = true; });
+    return {kind:'sanity',bundle:'',items:'',ending:'passed',notes:'',issues:'',flows:fl,flowsOther:'',
+            plat:{android:false,ios:false,webgl:false,webstore:false},accountsReady:false};
+  },
+  rows:[
+    {id:'build', n:1, g:0, title:'Kind and build', test:false,
+     expect:'Pick the kind, then fill the build. Leave a value empty if it is still pending: the label stays in the report so you can fill it in later.',
+     fields:[
+       {t:'select',p:'f.kind',label:'Kind',opts:[['sanity','Sanity check'],['hf','Hotfix sanity check']]},
+       {t:'select',p:'info.env',label:'Environment',opts:ENVS},
+       {t:'text',p:'info.app',label:'Client',ph:'x.x.x+relx.x.xxx.xxxxxx',mono:1},
+       {t:'text',p:'f.bundle',label:'Bundle',ph:'x.x.xxxxxx',mono:1},
+       {t:'text',p:'info.web',label:'Web client version',ph:'fill in later if pending',mono:1},
+       {t:'text',p:'info.data',label:'Data version',ph:'x.x.x+xxxxxx.xxxxx',mono:1}]},
+    {id:'items', n:2, g:0, title:'What was tested', test:false,
+     expect:'One line per item: a ticket (ID and name), a fix, or an area. Jira links are cleaned down to the ticket ID.',
+     fields:[
+       {t:'area',p:'f.items',label:'Items (one per line)',ph:'ABC-123 - Event name\nFix bug name',wide:1},
+       {t:'select',p:'f.ending',label:'Line ending',opts:[['passed','Add ": verified \u2014 passed."'],['confirmed','Add " \u2014 confirmed."'],['none','Use my text as it is']]}]},
+    {id:'flows', n:3, g:0, title:'Quick sanity flows', test:false,
+     expect:'This line is in every sanity report. Untick the flows you did not run.',
+     fields:[{t:'flows'},{t:'text',p:'f.flowsOther',label:'Other flows (optional, comma separated)',ph:'e.g. KvK, Mail',wide:1}]},
+    {id:'notes', n:4, g:0, title:'Notes and issues', test:false,
+     expect:'Notes appear as "Note: ..." lines, for example the scope of a spot check. A blocking issue changes the report: it opens with "blocking issue(s) found" and the last line asks to hold the promotion.',
+     fields:[
+       {t:'area',p:'f.notes',label:'Notes (optional, one per line)',ph:'The spot check was performed on one map only; further checks on other maps are still needed.',wide:1},
+       {t:'area',p:'f.issues',label:'Blocking issues (leave empty if none)',ph:'',wide:1}]}
+  ],
+  missing:function(m){
+    var f = S.f;
+    if(empty(S.info.app)) m.push('Client build');
+  },
+  report:function(){
+    var f = S.f, i = S.info, hf = f.kind==='hf', L = [];
+    var issues = linesOf(f.issues).map(cleanLine);
+    var name = hf ? 'Hotfix sanity check' : 'Sanity check';
+    L.push(name+' completed \u2014 '+(issues.length ? 'blocking issue(s) found.' : 'no blocking issues found.'));
+    L.push('');
+    L.push(B(hf ? 'HOTFIX SANITY CHECK REPORT' : 'SANITY CHECK REPORT'));
+    L.push('');
+    L.push(B('Environment')+': '+i.env);
+    L.push(B('Client')+': '+(i.app||'').trim());
+    L.push(B('Bundle')+': '+(f.bundle||'').trim());
+    L.push(B('Web Client Version')+': '+(i.web||'').trim());
+    L.push(B('Data Version')+': '+(i.data||'').trim());
+    L.push('');
+    if(hf) L.push('- Hotfix build is complete and verified.');
+    linesOf(f.items).map(cleanLine).forEach(function(x){
+      var base = x.replace(/[.\s]+$/,'');
+      if(f.ending==='passed') L.push('- '+base+': verified \u2014 passed.');
+      else if(f.ending==='confirmed') L.push('- '+base+' \u2014 confirmed.');
+      else L.push('- '+x);
+    });
+    linesOf(f.notes).map(cleanLine).forEach(function(x){ L.push('- Note: '+x.replace(/^note:\s*/i,'')); });
+    issues.forEach(function(x){ L.push('- Blocking issue: '+x); });
+    var flows = FLOWS.filter(function(x){ return f.flows && f.flows[x]; });
+    String(f.flowsOther||'').split(',').forEach(function(x){ x = x.trim(); if(x) flows.push(x); });
+    var fl = !flows.length ? '[__]' : flows.length===1 ? flows[0] : flows.length===2 ? flows[0]+' and '+flows[1]
+           : flows.slice(0,-1).join(', ')+', and '+flows[flows.length-1];
+    L.push('- Quick sanity check completed: '+fl+(issues.length ? ' were covered.' : ' are all working as expected.'));
+    L.push(issues.length ? '- Please hold the promotion until the issue(s) above are resolved.' : '- Everything looks good from the QA side.');
+    return {raw:true, lines:L};
+  }
+};
+
+/* ===== SHOP ===== */
+function numbered(r, n){ var c = {}; for(var k in r) c[k] = r[k]; c.n = n; return c; }
+function noTagLine(){
+  var f = S.f, pre = 'On shards without the corresponding shard tag, ';
+  if(f.noTag==='hidden') return pre+'the shop is not displayed \u2014 confirmed.';
+  if(f.noTag==='noitems') return pre+'the shop is displayed, but its items are not \u2014 confirmed.';
+  if(f.noTag==='other') return pre+(empty(f.noTagText) ? '[__]' : cleanLine(f.noTagText).replace(/[.\s]+$/,'').replace(/^./,function(c){return c.toLowerCase();}))+' \u2014 confirmed.';
+  return pre+'[__] \u2014 confirmed.';
+}
+function shardTagList(){ return String(S.f.shardTags||'').split(/[,\n]/).map(function(x){ return x.trim(); }).filter(Boolean); }
+TYPES.shop = {
+  label:'Shop', dynamic:true, hideTicket:true,
+  groups:['Before testing: data checks','In-game testing'],
+  blankF:function(){ return {swids:'',flag:'',shardTags:'',ticketNote:'',currency:'',unlock:'',confirmLines:'',noteLines:'',noTag:'',noTagText:'',
+    plat:{android:false,ios:false,webgl:false,webstore:false},accountsReady:false}; },
+  rows:[
+    {id:'info', n:1, g:0, title:'Ticket info and SWID', short:'Ticket info / SWID',
+     expect:'The ticket has the SWID(s) of the shop, and each one is active (smoke pass). Anything missing: stop and report back.',
+     fields:[{t:'area',p:'f.swids',label:'SWID (one per line)',ph:'sw.xxx',wide:1,mono:1}]},
+    {id:'flags', n:2, g:0, title:'Flag and shard tags', short:'Flag / shard tags',
+     expect:'The flag and the shard tags in the data work as designed: the shop shows on shards with the tag. No flag or shard tag in the ticket: mark N/A.',
+     fields:[
+       {t:'text',p:'f.flag',label:'Flag (optional)',ph:'store-xxx',mono:1},
+       {t:'text',p:'f.shardTags',label:'Shard tags (optional, comma separated)',ph:'tag-a, tag-b',mono:1}]},
+    numbered(R_NOTE, 3),
+    numbered(R_CAL, 4),
+    {id:'currency', n:5, g:0, title:'Exchange currency', short:'Exchange currency',
+     expect:'The shop uses the currency from the design to exchange. Compare the currency ID in the data with the design.',
+     fields:[{t:'text',p:'f.currency',label:'Currency ID (from the data)',ph:'mat.xxx',wide:1,mono:1}]},
+    rowPrep(6),
+    {id:'unlock', n:7, g:1, title:'Unlock level', short:'Unlock level',
+     expect:'The account 1 level below does not see the shop. The account at the exact level does.',
+     fields:[{t:'text',p:'f.unlock',label:'Unlock level (from the data)',ph:'11',num:1}]},
+    {id:'art', n:8, g:1, title:'Art and LOC', short:'Art / LOC', ev:'photo',
+     expect:'Shop banner, texts and item art match the design.'},
+    {id:'notag', n:9, g:1, title:'Shard without the shard tag', short:'Shard without the tag', ev:'photo',
+     expect:'Log in on a shard without the shard tag and pick what the design says happens there. The report states it in plain words. Mark N/A if the ticket has no shard tag.',
+     fields:[
+       {t:'select',p:'f.noTag',label:'What happens on a shard without the tag',opts:[
+         ['','Select the result'],
+         ['hidden','The shop is not displayed'],
+         ['noitems','The shop is displayed, but its items are not'],
+         ['other','Other (write it below)']]},
+       {t:'text',p:'f.noTagText',label:'Other result (only if you picked Other)',ph:'e.g. The shop is displayed with only the tag-free items',wide:1}]},
+    {id:'items', n:10, g:1, title:'Items in the shop', short:'Shop items', ev:'photo',
+     expect:'Every item shows with the right name, art, price and quantity per the design.'},
+    {id:'confirm', n:11, g:1, title:'Extra confirmations from the ticket', short:'Confirm section',
+     expect:'Anything the ticket asks to confirm that has no row above (for example the schedule matches another event, or the shop only has one kind of content). One per line. Nothing extra: mark N/A.',
+     fields:[
+       {t:'area',p:'f.confirmLines',label:'Confirmed points (one per line, the report adds "confirmed")',ph:'The schedule start date is the same as the related event',wide:1},
+       {t:'area',p:'f.noteLines',label:'Notes (optional, one per line)',ph:'The currency can only be collected from the related event',wide:1}]},
+    {id:'regress', n:12, g:1, title:'Regression', short:'Regression',
+     expect:'Restart the game. The shop stays intact.'}
+  ],
+  missing:function(m){
+    var f = S.f;
+    if(!linesOf(f.swids).length) m.push('SWID');
+    if(S.s.flags==='pass' && empty(f.flag) && !shardTagList().length) m.push('Flag or shard tags (or mark that check N/A)');
+    if(S.s.notag==='pass' && empty(f.noTag)) m.push('Result on a shard without the tag (or mark that check N/A)');
+    if(S.s.notag==='pass' && f.noTag==='other' && empty(f.noTagText)) m.push('Other result on a shard without the tag');
+    if(empty(f.currency)) m.push('Currency ID');
+    if(empty(f.unlock)) m.push('Unlock level');
+    if(S.s.confirm==='pass' && !linesOf(f.confirmLines).length) m.push('Confirmed points (or mark that check N/A)');
+  },
+  prep:function(){
+    var tags = shardTagList();
+    return [
+      unlockAccounts(),
+      tags.length ? 'An account on a shard with the tag(s): '+tags.join(', ') : 'An account on a shard with the shard tag',
+      'An account on a shard without the shard tag'
+    ];
+  },
+  report:function(chk){
+    var f = S.f, sec = [];
+    var sw = linesOf(f.swids), swPass;
+    if(sw.length<=1) swPass = B('StoreWindowID')+': '+v(sw[0])+' — verified and activated correctly.';
+    else { swPass = [B('StoreWindowIDs')+' verified and activated correctly:']; sw.forEach(function(x){ swPass.push('   • '+x); }); }
+
+    var tags = shardTagList(), flagPass = [];
+    if(!empty(f.flag)) flagPass.push(B('Flag')+': '+f.flag.trim()+' — works as designed, confirmed.');
+    if(tags.length) flagPass.push(B(tags.length>1?'Shard tags':'Shard tag')+': '+tags.join(', ')+' — '+(tags.length>1?'work':'works')+' as designed, confirmed.');
+    if(!flagPass.length) flagPass.push(B('Flag / Shard tags')+': [__] — work as designed, confirmed.');
+
+    sec.push(['Schedule & Duration', cat(
+      chk('info',swPass),
+      chk('flags',flagPass),
+      chk('calendar','Calendar setup matches KM design — confirmed.')
+    )]);
+    sec.push(['Ticket Note', noteLines(chk)]);
+    sec.push(['Unlock Condition', chk('unlock','The shop is hidden for an account 1 level below and visible at level '+v(f.unlock)+'+ — confirmed.')]);
+    sec.push(['Art & LOC', chk('art','Shop art, texts, and item art match the design — confirmed.')]);
+    sec.push(['Shop Design & Contents', cat(
+      chk('notag',noTagLine()),
+      chk('items','All items display correctly per the design — confirmed.')
+    )]);
+    sec.push(['Exchange Logic', chk('currency','The shop uses the currency '+v(f.currency)+' as the exchange currency, matching the design — confirmed.')]);
+
+    var cl = linesOf(f.confirmLines), notes = linesOf(f.noteLines), conf = [];
+    (cl.length ? cl : ['[__]']).forEach(function(x){ conf.push(x.replace(/[.\s]+$/,'')+' — confirmed.'); });
+    notes.forEach(function(x){ conf.push(B('Note')+': '+x); });
+    sec.push(['Confirm', chk('confirm',conf)]);
+
+    sec.push(['Regression', chk('regress','Restarted the game — the shop stays intact.')]);
+    return {noun:'shop', title:'SHOP TEST REPORT', sec:sec};
+  }
+};
+
+/* ===== SMS (spend / score milestone event) ===== */
+TYPES.sms = {
+  label:'SMS', dynamic:true,
+  groups:['Before testing: data checks','In-game testing'],
+  blankF:function(){ return {ticketNote:'',scoring:'',rewardIds:'',mainReward:'',milestones:'',unlock:'',
+    plat:{android:false,ios:false,webgl:false,webstore:false},accountsReady:false}; },
+  rows:[
+    R_CAL, R_NOTE,
+    {id:'scoring', n:0, g:0, title:'Scoring type', short:'Scoring type',
+     expect:'The scoring type in the data matches the design (what the player does to earn points).',
+     fields:[{t:'text',p:'f.scoring',label:'Scoring type (from the data)',ph:'spend.fiatcurrency',mono:1,wide:1}]},
+    {id:'rewards', n:0, g:0, title:'Rewards against the design', short:'Rewards',
+     expect:'The main reward in the data matches the design. Other rewards that come with it are optional: add their IDs if the event has them. No screenshot needed.',
+     fields:[
+       {t:'text',p:'f.mainReward',label:'Main reward',ph:'mat.xxx',mono:1,wide:1},
+       {t:'area',p:'f.rewardIds',label:'Other rewards (optional, one per line)',ph:'mat.xxx\nmat.yyy',wide:1,mono:1}]},
+    {id:'milestones', n:0, g:0, title:'Milestones against the design', short:'Milestones',
+     expect:'The number of milestones and the points of each one match the design. The number is different for each event, so enter it here.',
+     fields:[{t:'text',p:'f.milestones',label:'Number of milestones',ph:'5',num:1}]},
+    rowPrep(0),
+    {id:'unlock', n:0, g:1, title:'Unlock level', short:'Unlock level',
+     expect:'The account 1 level below does not see the event. The account at the exact level does. No unlock level in the ticket: mark N/A.',
+     fields:[{t:'text',p:'f.unlock',label:'Unlock level (from the ticket)',ph:'11',num:1}]},
+    {id:'art', n:0, g:1, title:'Art and LOC', short:'Art / LOC', ev:'photo',
+     expect:'Banner, text, event name and reward icons match the design.'},
+    {id:'claim', n:0, g:1, title:'Quests, points and claim', short:'Quests / claim', ev:'video',
+     expect:'Complete the quests: each one earns points. When the points reach a milestone, claim its reward. Every reward arrives and matches the design, including the main reward.'},
+    {id:'regress', n:0, g:1, title:'Regression', short:'Regression',
+     expect:'Restart the game. Points, milestone progress and claimed rewards stay intact.'}
+  ],
+  missing:function(m){
+    var f = S.f;
+    if(S.s.scoring==='pass' && empty(f.scoring)) m.push('Scoring type');
+    if(S.s.rewards==='pass' && empty(f.mainReward)) m.push('Main reward');
+    if(S.s.milestones==='pass' && empty(f.milestones)) m.push('Number of milestones');
+    if(S.s.unlock==='pass' && empty(f.unlock)) m.push('Unlock level (or mark that check N/A)');
+  },
+  prep:function(){
+    return [
+      unlockAccounts(),
+      'A fresh account for each run, because a finished quest cannot be repeated'
+    ];
+  },
+  report:function(chk){
+    var f = S.f, info = S.info, sec = [];
+    sec.push(['Schedule & Duration', chk('calendar','Calendar setup matches KM design \u2014 confirmed.')]);
+    sec.push(['Ticket Note', noteLines(chk)]);
+    sec.push(['Unlock Condition', chk('unlock','The event is hidden for an account 1 level below and visible at level '+v(f.unlock)+'+ \u2014 confirmed.')]);
+    sec.push(['Art & LOC', chk('art','Banner, texts, event name ('+v(info.ticket)+'), and reward icons display correctly.')]);
+    sec.push(['Scoring', chk('scoring',B('Scoring type')+': '+v(f.scoring)+' \u2014 confirmed.')]);
+    var ids = linesOf(f.rewardIds).map(function(x){ return x.replace(/[,;]+$/,''); }), rw = [];
+    rw.push(B('Main reward')+': '+v(f.mainReward)+' \u2014 matches design.');
+    if(ids.length) rw.push(B('Other rewards')+' match design: '+ids.join(', ')+'.');
+    sec.push(['Loot Profile & Rewards', chk('rewards',rw)]);
+    sec.push(['Milestone & Claim', cat(
+      chk('milestones',v(f.milestones)+' milestones match design.'),
+      chk('claim','Completing the quests earns points, and each reward is claimable once its milestone is reached \u2014 confirmed.')
+    )]);
+    sec.push(['Regression', chk('regress','Restarted the game \u2014 points, milestone progress, and claimed rewards stay intact.')]);
+    sec.push(['Name of Event', ['\u2022 '+v(info.ticket), '\u2022 Event type: SMS']]);
+    return {noun:'event', title:'EVENT SMS TEST REPORT', sec:sec};
+  }
+};
+
+/* ===== SLB (leaderboard event) ===== */
+TYPES.slb = {
+  label:'SLB', dynamic:true,
+  groups:['Before testing: data checks','In-game testing'],
+  blankF:function(){ return {ticketNote:'',scoring:'',beqIds:'',rankTiers:'',rankMain:'',rankMainName:'',rankList:'',rankListShow:false,rankOnly2nd:false,unlock:'',
+    plat:{android:false,ios:false,webgl:false,webstore:false},accountsReady:false}; },
+  rows:[
+    R_CAL, R_NOTE,
+    {id:'scoring', n:0, g:0, title:'Scoring type', short:'Scoring type',
+     expect:'The scoring type in the data matches the design (what the player does to earn points on the leaderboard).',
+     fields:[{t:'text',p:'f.scoring',label:'Scoring type (from the data)',ph:'e.g. the scoring type ID',mono:1,wide:1}]},
+    {id:'rewards', n:0, g:0, title:'Rewards against the design', short:'Rewards',
+     expect:'The rewards in the data match the design. List the reward IDs (champion, BEQ or any other item). No screenshot needed.',
+     fields:[{t:'area',p:'f.beqIds',label:'Reward IDs (optional, one per line)',ph:'mat.xxx\nbeq.xxx',wide:1,mono:1}]},
+    {id:'rank', n:0, g:0, title:'Rank tiers and rank rewards', short:'Rank tiers / rewards',
+     expect:'A leaderboard has many ranks, but only the top ranks get the good rewards. Count the reward tiers (rank ranges such as 1, 2, 3, 4-5, 6-10) and how many of them give the main reward. Ranks outside those tiers only get secondary items.',
+     fields:[
+       {t:'text',p:'f.rankTiers',label:'Reward tiers (rank ranges with a reward)',ph:'5',num:1},
+       {t:'text',p:'f.rankMain',label:'Tiers that give the main reward',ph:'4',num:1},
+       {t:'text',p:'f.rankMainName',label:'Main reward (optional)',ph:'champion shards',wide:1},
+       {t:'check',p:'f.rankOnly2nd',label:'Ranks outside these tiers only get secondary items'},
+       {t:'area',p:'f.rankList',label:'Reward of each tier (optional, one per line)',ph:'1: main reward x100, gold\n2: main reward x50, gold\n3-10: gold',wide:1,mono:1},
+       {t:'check',p:'f.rankListShow',label:'Include the tier list in the report'}]},
+    rowPrep(0),
+    {id:'unlock', n:0, g:1, title:'Unlock level', short:'Unlock level',
+     expect:'The account 1 level below does not see the event. The account at the exact level does. No unlock level in the ticket: mark N/A.',
+     fields:[{t:'text',p:'f.unlock',label:'Unlock level (from the ticket)',ph:'11',num:1}]},
+    {id:'art', n:0, g:1, title:'Art and LOC', short:'Art / LOC', ev:'photo',
+     expect:'Banner, text, event name and reward icons match the design.'},
+    {id:'points', n:0, g:1, title:'Points earned', short:'Points earned',
+     expect:'Each item or action that scores gives the points in the design.'},
+    {id:'compare', n:0, g:1, title:'Leaderboard against other users', short:'Leaderboard',
+     expect:'Your score is compared with the other users on the leaderboard and the ranking is right.'},
+    {id:'regress', n:0, g:1, title:'Regression', short:'Regression',
+     expect:'Restart the game. Score, rank and claimed rewards stay intact.'}
+  ],
+  missing:function(m){
+    var f = S.f;
+    if(S.s.scoring==='pass' && empty(f.scoring)) m.push('Scoring type');
+    if(empty(f.rankTiers)) m.push('Rank tiers');
+    if(S.s.unlock==='pass' && empty(f.unlock)) m.push('Unlock level (or mark that check N/A)');
+  },
+  prep:function(){
+    return [
+      unlockAccounts(),
+      'Other accounts with scores, so the leaderboard has users to compare with'
+    ];
+  },
+  report:function(chk){
+    var f = S.f, info = S.info, sec = [];
+    sec.push(['Schedule & Duration', chk('calendar','Calendar setup matches KM design \u2014 confirmed.')]);
+    sec.push(['Ticket Note', noteLines(chk)]);
+    sec.push(['Unlock Condition', chk('unlock','The event is hidden for an account 1 level below and visible at level '+v(f.unlock)+'+ \u2014 confirmed.')]);
+    sec.push(['Art & LOC', chk('art','Banner, texts, event name ('+v(info.ticket)+'), and reward icons display correctly.')]);
+    sec.push(['Scoring', cat(
+      chk('scoring',B('Scoring type')+': '+v(f.scoring)+' \u2014 confirmed.'),
+      chk('points','Each item earned gives the corresponding points per design \u2014 confirmed.'),
+      chk('compare','Scores are compared with other users on the leaderboard \u2014 confirmed.')
+    )]);
+    var ids = linesOf(f.beqIds), rw = ['Rewards match design.'];
+    if(ids.length) rw = ['Rewards match design: '+ids.join(', ')+'.'];
+    sec.push(['Loot Profile & Rewards', chk('rewards',rw)]);
+    var tiers = v(f.rankTiers), rk = 'The leaderboard has '+tiers+' reward tiers for the top ranks';
+    if(!empty(f.rankMain)) rk += '; '+f.rankMain.trim()+' of the '+tiers+' tiers give '+(empty(f.rankMainName) ? 'the main reward' : cleanLine(f.rankMainName));
+    var rkPass = [rk+' \u2014 matches design.'];
+    if(f.rankOnly2nd) rkPass.push('Ranks outside these tiers only receive secondary items \u2014 matches design.');
+    if(f.rankListShow){ linesOf(f.rankList).forEach(function(x){ rkPass.push('   \u2022 '+x); }); }
+    sec.push(['Rank & Rewards', chk('rank',rkPass)]);
+    sec.push(['Regression', chk('regress','Restarted the game \u2014 score, rank, and claimed rewards stay intact.')]);
+    sec.push(['Name of Event', ['\u2022 '+v(info.ticket), '\u2022 Event type: SLB']]);
+    return {noun:'event', title:'EVENT SLB TEST REPORT', sec:sec};
+  }
+};
+
+/* ===== MISSION ===== */
+TYPES.mission = {
+  label:'Mission', dynamic:true,
+  groups:['Before testing: data checks','In-game testing'],
+  blankF:function(){ return {eventId:'',ticketNote:'',feedsFund:false,feedFund:'',unlock:'',milestones:'',rewardAll:'',rewardFinal:'',loot:'',dayCount:3,
+    plat:{android:false,ios:false,webgl:false,webstore:false},accountsReady:false}; },
+  rows:[
+    {id:'eventid', n:0, g:0, title:'Event ID setup', short:'Event ID setup',
+     expect:'The ticket has the Event ID and the event sets up successfully. That is a smoke pass, no screenshot needed.',
+     fields:[{t:'text',p:'f.eventId',label:'Event ID',ph:'ev.xxx',mono:1,wide:1}]},
+    R_NOTE, R_CAL,
+    {id:'lootdata', n:0, g:0, title:'Milestone rewards against the design', short:'Milestone rewards',
+     expect:'Every milestone chest has the rewards in the design, with the right amounts and the right champion shards (the data can be wrong against the design). No screenshot needed.',
+     fields:[
+       {t:'text',p:'f.milestones',label:'Milestone chests',ph:'5',num:1},
+       {t:'text',p:'f.rewardAll',label:'Reward in every chest',ph:'Token name (mat.xxx)',mono:1},
+       {t:'text',p:'f.rewardFinal',label:'Extra reward in the final chest (optional)',ph:'Champion shards (mat.xxx)',mono:1,wide:1},
+       {t:'area',p:'f.loot',label:'Amounts per KL (optional, one line per KL bracket)',ph:'11-20: Token x10\n21-40: Token x20',wide:1,mono:1}]},
+    {id:'types', n:0, g:0, title:'Mission types against the event quest', short:'Mission types',
+     expect:'Pick how many days the event runs. Compare the missions of each day in the design with the event quest. A different type is a mismatch (the design says Spend gold, the quest says Earn gold). Everything matches: Pass. The design does not list missions per day: mark N/A.',
+     fields:[{t:'days'}]},
+    rowPrep(0),
+    {id:'unlock', n:0, g:1, title:'Unlock level', short:'Unlock level',
+     expect:'The account 1 level below does not see the event. The account at the exact level does.',
+     fields:[{t:'text',p:'f.unlock',label:'Unlock level (from the ticket)',ph:'11',num:1}]},
+    {id:'art', n:0, g:1, title:'Art and LOC', short:'Art / LOC', ev:'photo',
+     expect:'Banner, text, event name, mission names and reward icons match the design.'},
+    {id:'claim', n:0, g:1, title:'Milestones and claim', short:'Milestones / claim', ev:'video',
+     expect:'Complete the missions and tasks: each one earns its points, and the milestone points needed for each chest are reached. Then claim every chest. Each gives its rewards, and the final chest gives its extra reward too (for example the champion shards). The amounts and the shard match the design.',
+     fields:[
+       {t:'check',p:'f.feedsFund',row:'feedfund',label:'These mission points feed a Fund event (tick it and a check for it appears)'},
+       {t:'text',p:'f.feedFund',label:'Fund event that receives the points',ph:'e.g. fund event name',wide:1}]},
+    {id:'feedfund', n:0, g:1, title:'Mission points feed the Fund', short:'Mission point feed', ev:'video',
+     show:function(){ return !!S.f.feedsFund; },
+     expect:'Complete a mission task. The mission points arrive in the Fund event and count toward its milestones.'},
+    {id:'regress', n:0, g:1, title:'Regression', short:'Regression',
+     expect:'Restart the game. Mission progress, task states and claimed chests stay intact.'}
+  ],
+  missing:function(m){
+    var f = S.f;
+    if(empty(f.eventId)) m.push('Event ID');
+    if(empty(f.unlock)) m.push('Unlock level');
+    if(empty(f.milestones)) m.push('Milestone chests');
+    if(empty(f.rewardAll)) m.push('Reward in every chest');
+    if(f.feedsFund && empty(f.feedFund)) m.push('Fund event that receives the points');
+  },
+  prep:function(){
+    return [
+      unlockAccounts(),
+      '1 account per KL bracket if the enemy level or the rewards change by KL (KL 11 fights KL 11 enemies)',
+      'Use a fresh account for each KL, because a finished task cannot be repeated'
+    ];
+  },
+  report:function(chk){
+    var f = S.f, info = S.info, sec = [], n = f.dayCount||3;
+    sec.push(['Schedule & Duration', cat(
+      chk('eventid',B('Event ID')+': '+v(f.eventId)+' \u2014 event set up successfully.'),
+      chk('calendar','Calendar setup matches KM design \u2014 confirmed.')
+    )]);
+    sec.push(['Ticket Note', noteLines(chk)]);
+    sec.push(['Unlock Condition', chk('unlock','The event is hidden for an account 1 level below and visible at level '+v(f.unlock)+'+ \u2014 confirmed.')]);
+    sec.push(['Art & LOC', chk('art','Banner, texts, event name ('+v(info.ticket)+'), mission names, and reward icons display correctly.')]);
+
+    sec.push(['Mission List', chk('types','The missions of all '+n+' days match the design (design checked against the event quest) \u2014 confirmed.')]);
+
+
+    var lootPass = ['All '+v(f.milestones)+' milestone chests give '+v(f.rewardAll)+' \u2014 matches design.'];
+    if(!empty(f.rewardFinal)) lootPass.push('The final chest also gives '+f.rewardFinal.trim()+' \u2014 matches design.');
+    var ll = linesOf(f.loot);
+    if(ll.length){ lootPass.push('Reward amounts match the design for each KL bracket:'); ll.forEach(function(x){ lootPass.push('   \u2022 '+x); }); }
+    sec.push(['Loot Profile & Rewards', chk('lootdata',lootPass)]);
+
+    sec.push(['Milestone & Claim', cat(
+      chk('claim',v(f.milestones)+' milestone chests display correctly. Completing the missions and tasks earns the matching points, and each chest is claimable once its milestone points are reached. Rewards are granted correctly'+
+        (empty(f.rewardFinal) ? '' : ', including the extra reward in the final chest')+' \u2014 confirmed.'),
+      chk('feedfund','Mission points feed correctly into '+v(f.feedFund)+' \u2014 confirmed.')
+    )]);
+    sec.push(['Regression', chk('regress','Restarted the game \u2014 mission progress, task states, and claimed chests stay intact.')]);
+    return {noun:'event', title:'EVENT MISSION TEST REPORT', sec:sec};
+  }
+};
+
+/* ===== ART ===== */
+TYPES.art = {
+  label:'Art',
+  hideTicket:true, appClient:true, phoneHeader:true,
+  groups:['Art check'],
+  blankF:function(){ return {items:'',note:'',plat:{android:false,ios:false,webgl:false,webstore:false},accountsReady:false}; },
+  rows:[
+    {id:'items', n:1, g:0, title:'Items checked', test:false,
+     expect:'List each art item you checked, event art or offer art: the title, and the ID if you have it. Titles only, no Bundle or LTO detail. If the art is split by week, label Week 1, Week 2.',
+     fields:[
+       {t:'area',p:'f.items',label:'Items checked (one per line)',ph:'Event banner name\nart_asset_id',wide:1},
+       {t:'text',p:'f.note',label:'Note (optional)',ph:'e.g. Need to re-check on WebGL after the new data client is promoted',wide:1},
+       {t:'passall'}]},
+    {id:'display', n:2, g:0, title:'Art displays correctly', short:'Art displays correctly', ev:'photo',
+     expect:'Every item shows in game, on every device you tested.'},
+    {id:'match', n:3, g:0, title:'Matches the design reference', short:'Matches the design',
+     expect:'Compare each item with the design reference.'},
+    {id:'visual', n:4, g:0, title:'No visual issues', short:'Visual issues',
+     expect:'No blur, distortion or missing elements. Check WebGL too, art can go missing there only.',
+     failPh:'Describe the defect and where it happens, e.g. the weapon is missing on WebGL only'}
+  ],
+  missing:function(m){
+    if(!linesOf(S.f.items).length) m.push('Items checked');
+  },
+  report:function(){
+    var defs = [['display','Art displays correctly.'],['match','Matches the design reference.'],['visual','No visual issues (blur, distortion, missing elements).']];
+    var failed = defs.filter(function(d){ return S.s[d[0]]==='fail'; });
+    var L = [], n = 0;
+    var opening = failed.length
+      ? 'We have checked this art and found '+(S.s.visual==='fail'?'a visual issue':'an issue')+' \u2014 FAILED. Reopening this ticket.'
+      : defs.some(function(d){ return !S.s[d[0]]; }) ? 'Testing of this art is still in progress \u2014 not confirmed yet.'
+      : 'We have checked and confirmed that the art is PASSED.';
+    L.push(B('Checklist tested')+':'); L.push('');
+    defs.forEach(function(d){
+      var st = S.s[d[0]];
+      if(st==='na') return;
+      n++;
+      L.push(n+'. '+d[1]+(st==='fail' ? ' \u2014 FAILED' : (st ? '' : ' \u2014 [__ not tested __]')));
+    });
+    L.push('');
+    if(failed.length){
+      L.push(B('Issue')+':');
+      failed.forEach(function(d){
+        var nt = (S.n[d[0]]||'').trim();
+        L.push('\u2022 '+(nt || '[__ describe the issue __]'));
+      });
+      L.push('');
+    }
+    L.push(B('Items verified')+':');
+    var items = linesOf(S.f.items);
+    (items.length ? items : ['[__]']).forEach(function(x){ L.push('\u2022 '+x); });
+    L.push('');
+    if(!empty(S.f.note)){ L.push(B('Note')+': '+S.f.note.trim()); L.push(''); }
+    if(failed.length){ L.push(B('Result')+': Failed \u2014 Reopening this ticket.'); L.push(''); }
+    return {custom:true, opening:opening, lines:L};
+  }
+};
+
+function unlockAccounts(){
+  var u = parseInt(S.f.unlock,10);
+  return isNaN(u) ? 'Unlock: 1 account 1 level below the unlock level, and 1 at the exact level'
+                  : 'Unlock: 1 account at Lv '+(u-1)+' and 1 at Lv '+u;
+}
+function shortOf(r){ return r.shortFn ? r.shortFn() : r.short; }
+function cat(){ var o=[]; for(var i=0;i<arguments.length;i++) o=o.concat(arguments[i]); return o; }
+
+/* ---------- state ---------- */
+var CATS = [
+  {id:'sanity', label:'Sanity', types:['sanity']},
+  {id:'events', label:'Events', types:['fund','mission','slb','sms','gacha'], soon:'AMS / ALB (coming soon)'},
+  {id:'shop',   label:'Shop / Offer', types:['shop','offer']},
+  {id:'art',    label:'Art', types:['art']},
+  {id:'kvk',    label:'KVK merge/split', types:['kvk']}
+];
+function catOf(t){ for(var i=0;i<CATS.length;i++) if(CATS[i].types.indexOf(t)>=0) return CATS[i]; return CATS[0]; }
+function sharesHeader(t){ return !TYPES[t].noHeader; }
+function bindShared(){ Object.keys(TYPES).forEach(function(t){ if(sharesHeader(t)) DB[t].info = DB.shared; }); }
+function blankInfo(){ return {ticket:'',env:'design5',app:'',web:'',data:'',phones:[],pc:false}; }
+function blankState(t){ var inf = blankInfo(); if(TYPES[t].env) inf.env = TYPES[t].env; return {info:inf, f:TYPES[t].blankF(), s:{}, n:{}}; }
+function loadAll(){
+  var db = {cur:'fund', last:{}}, raw = null;
+  try{ raw = JSON.parse(localStorage.getItem(KEY)||'null'); }catch(e){}
+  var shared = blankInfo(), srcInfo = raw && raw.shared;
+  if(!srcInfo && raw){ var from = (raw.cur && TYPES[raw.cur] && sharesHeader(raw.cur)) ? raw.cur : 'fund'; srcInfo = raw[from] && raw[from].info; }
+  if(!raw){ try{ var old = JSON.parse(localStorage.getItem(OLDKEY)||'null'); srcInfo = old && old.info; }catch(e){} }
+  Object.assign(shared, srcInfo||{});
+  if(!Array.isArray(shared.phones)) shared.phones = [];
+  db.shared = shared;
+  Object.keys(TYPES).forEach(function(t){
+    var b = blankState(t), o = raw && raw[t];
+    if(!raw && t==='fund'){ try{ o = JSON.parse(localStorage.getItem(OLDKEY)||'null'); }catch(e){} }
+    if(o){
+      Object.assign(b.info,o.info||{});
+      Object.assign(b.f,o.f||{});
+      b.f.plat = Object.assign({android:false,ios:false,webgl:false,webstore:false},(o.f||{}).plat||{});
+      b.s = o.s||{}; b.n = o.n||{};
+      if(!Array.isArray(b.info.phones)) b.info.phones=[];
+      if(t==='sanity' && b.f.r49 && empty(b.info.app)) b.info.app = b.f.r49;
+    }
+    if(sharesHeader(t)) b.info = shared;
+    db[t]=b;
+  });
+  if(raw && TYPES[raw.cur]) db.cur = raw.cur;
+  if(raw && raw.last) db.last = raw.last;
+  return db;
+}
+var DB = loadAll(), cur = DB.cur, T, S, ROWS, TESTS;
+function save(){ DB.cur = cur; try{ localStorage.setItem(KEY,JSON.stringify(DB)); }catch(e){} }
+
+/* ---------- dom helpers ---------- */
+function h(tag,attrs){
+  var e = document.createElement(tag);
+  if(attrs){ for(var k in attrs){
+    if(k==='class') e.className=attrs[k];
+    else if(k==='text') e.textContent=attrs[k];
+    else if(k.slice(0,2)==='on') e.addEventListener(k.slice(2),attrs[k]);
+    else e.setAttribute(k,attrs[k]);
+  } }
+  for(var i=2;i<arguments.length;i++){
+    var c = arguments[i];
+    if(c==null) continue;
+    if(Array.isArray(c)) c.forEach(function(x){ if(x!=null) e.append(x.nodeType?x:document.createTextNode(x)); });
+    else e.append(c.nodeType?c:document.createTextNode(c));
+  }
+  return e;
+}
+function getP(p){ var a=p.split('.'); return S[a[0]][a[1]]; }
+function setP(p,val){ var a=p.split('.'); S[a[0]][a[1]]=val; }
+function changed(){ save(); refresh(); }
+
+function field(label,ctrl,wide){
+  return h('label',{class:'fld'+(wide?' wide':'')}, h('span',{class:'lbl',text:label}), ctrl);
+}
+function textCtl(p,o){
+  o = o||{};
+  var e = o.area ? h('textarea',{rows:2}) : h('input',{type:'text'});
+  if(o.ph) e.placeholder = o.ph;
+  if(o.mono) e.classList.add('mono');
+  if(o.num) e.setAttribute('inputmode','numeric');
+  e.setAttribute('data-k',p);
+  e.value = getP(p)||'';
+  e.addEventListener('input',function(){ setP(p,e.value); changed(); });
+  return e;
+}
+function selectCtl(p,opts){
+  var e = h('select',{'data-k':p});
+  opts.forEach(function(o){
+    var val = Array.isArray(o)?o[0]:o, t = Array.isArray(o)?o[1]:o;
+    e.append(h('option',{value:val,text:t}));
+  });
+  e.value = getP(p)||'';
+  e.addEventListener('change',function(){ setP(p,e.value); changed(); });
+  return e;
+}
+
+/* ---------- build the sheet ---------- */
+var sheet = document.getElementById('sheet');
+var rowEls = {}, devChips;
+
+function buildHeader(){
+  if(T.noHeader) return;
+  var blk = h('div',{class:'head-block'});
+  blk.append(h('h2',{text:'Ticket and build'}));
+  var g = h('div',{class:'grid'});
+  if(!T.hideTicket) g.append(field('Ticket name (event or offer name)',textCtl('info.ticket',{ph:'e.g. Champion Token Fund'}),true));
+  g.append(field('Environment',selectCtl('info.env',ENVS)));
+  g.append(field('App client version',textCtl('info.app',{ph:'x.x.x+relx.x.xxx.xxxxxx',mono:1})));
+  g.append(field('Web client version (if web tested)',textCtl('info.web',{ph:'optional',mono:1})));
+  g.append(field('Data version',textCtl('info.data',{ph:'x.x.x+xxxxxx.xxxxx',mono:1})));
+  blk.append(g);
+  blk.append(h('div',{class:'lbl',style:'margin-top:12px',text:'Devices tested'}));
+  devChips = h('div',{class:'chips'});
+  blk.append(devChips);
+  var add = h('input',{type:'text',placeholder:'Add another phone, then press Enter'});
+  var addBtn = h('button',{class:'btn',type:'button',text:'Add'});
+  function doAdd(){
+    var val = add.value.trim(); if(!val) return;
+    if(S.info.phones.indexOf(val)<0) S.info.phones.push(val);
+    add.value=''; renderDevices(); changed();
+  }
+  add.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); doAdd(); } });
+  addBtn.addEventListener('click',doAdd);
+  blk.append(h('div',{class:'addrow'},add,addBtn));
+  sheet.append(blk);
+  renderDevices();
+}
+function renderDevices(){
+  devChips.textContent='';
+  var all = PHONES.slice();
+  S.info.phones.forEach(function(p){ if(all.indexOf(p)<0) all.push(p); });
+  all.forEach(function(p){
+    var on = S.info.phones.indexOf(p)>=0;
+    devChips.append(h('button',{class:'chip-btn',type:'button','aria-pressed':on,text:p,onclick:function(){
+      var i = S.info.phones.indexOf(p);
+      if(i>=0) S.info.phones.splice(i,1); else S.info.phones.push(p);
+      renderDevices(); changed();
+    }}));
+  });
+  devChips.append(h('button',{class:'chip-btn',type:'button','aria-pressed':S.info.pc,text:PC,onclick:function(){
+    S.info.pc = !S.info.pc; renderDevices(); changed();
+  }}));
+}
+
+function statusCtl(r){
+  var seg = h('div',{class:'seg',role:'group','aria-label':r.title+' result'});
+  [['pass','Pass'],['fail','Fail'],['na','N/A']].forEach(function(o){
+    seg.append(h('button',{type:'button','data-v':o[0],'data-row':r.id,'aria-pressed':'false',text:o[1],onclick:function(){
+      if(S.s[r.id]===o[0]) delete S.s[r.id]; else S.s[r.id]=o[0];
+      paintRow(r.id); changed();
+    }}));
+  });
+  return seg;
+}
+function paintRow(id){
+  var el = rowEls[id]; if(!el) return;
+  var st = S.s[id]||'';
+  el.setAttribute('data-st',st);
+  el.querySelectorAll('.seg button').forEach(function(b){
+    b.setAttribute('aria-pressed', b.getAttribute('data-v')===st ? 'true':'false');
+  });
+}
+function buildRows(){
+  T.groups.forEach(function(gt,gi){
+    sheet.append(h('div',{class:'group',text:gt}));
+    ROWS.filter(function(r){return r.g===gi;}).forEach(function(r){ sheet.append(buildRow(r)); });
+  });
+}
+function buildRow(r){
+  var el = h('div',{class:'row','data-row':r.id});
+  el.append(h('div',{class:'num',text:r.n}));
+  var body = h('div',null);
+  var rh = h('div',{class:'rh'});
+  var t = h('div',{class:'rt'},h('span',{class:'tt',text:r.title}));
+  if(r.ev) t.append(h('span',{class:'ev',text:r.ev}));
+  rh.append(t);
+  if(r.test!==false) rh.append(statusCtl(r));
+  body.append(rh);
+  body.append(h('p',{class:'expect',text:r.expect}));
+
+  if(r.prep){
+    body.append(h('ul',{class:'prep',id:'prep-list'}));
+    var cb = h('input',{type:'checkbox',id:'acc-ready'});
+    cb.checked = !!S.f.accountsReady;
+    cb.addEventListener('change',function(){ S.f.accountsReady = cb.checked; save(); });
+    body.append(h('label',{class:'tick'},cb,'Accounts are ready'));
+  }
+  if(r.fields){
+    var g = h('div',{class:'grid'});
+    r.fields.forEach(function(f){
+      if(f.t==='text'){ var fe = field(f.label,textCtl(f.p,{ph:f.ph,mono:f.mono,num:f.num}),f.wide); if(f.kind) fe.setAttribute('data-kind',f.kind); g.append(fe); }
+      else if(f.t==='area') g.append(field(f.label,textCtl(f.p,{ph:f.ph,mono:f.mono,area:1}),f.wide));
+      else if(f.t==='select') g.append(field(f.label,selectCtl(f.p,f.opts||SCORING)));
+      else if(f.t==='flows') g.append(flowsBlock());
+      else if(f.t==='ticks') g.append(ticksBlock(f));
+      else if(f.t==='overall') g.append(overallBlock(f));
+      else if(f.t==='days') g.append(daysBlock());
+      else if(f.t==='check') g.append(checkBlock(f));
+      else if(f.t==='plat') g.append(platBlock(f.list));
+      else if(f.t==='passall') g.append(h('div',{class:'fld wide'},h('button',{class:'btn',type:'button',style:'align-self:flex-start',text:'Mark all checks Pass',onclick:function(){
+        TESTS.forEach(function(r){ S.s[r.id]='pass'; paintRow(r.id); }); changed();
+      }})));
+    });
+    body.append(g);
+  }
+  if(r.test!==false){
+    var fn = h('div',{class:'failnote'});
+    var ni = h('input',{type:'text',placeholder:r.failPh||'What failed? This goes into the retest note.','data-k':'note.'+r.id});
+    ni.value = S.n[r.id]||'';
+    ni.addEventListener('input',function(){ S.n[r.id]=ni.value; changed(); });
+    fn.append(ni);
+    body.append(fn);
+  }
+  el.append(body);
+  rowEls[r.id]=el;
+  return el;
+}
+function daysBlock(){
+  var sel = h('select',{'data-k':'f.dayCount'});
+  ['3','4','5'].forEach(function(n){ sel.append(h('option',{value:n,text:n+' days'})); });
+  sel.value = String(S.f.dayCount||3);
+  sel.addEventListener('change',function(){ S.f.dayCount = parseInt(sel.value,10); changed(); });
+  return field('Number of days',sel);
+}
+function ticksBlock(f){
+  var wrap = h('div',{class:'fld wide'});
+  if(!Array.isArray(S.f[f.key]) || S.f[f.key].length!==f.items.length) S.f[f.key] = f.items.map(function(){ return false; });
+  var boxes = [];
+  f.items.forEach(function(txt,i){
+    var cb = h('input',{type:'checkbox','data-k':'tick.'+f.key+'.'+i});
+    cb.checked = !!S.f[f.key][i];
+    cb.addEventListener('change',function(){ S.f[f.key][i] = cb.checked; changed(); });
+    boxes.push(cb);
+    wrap.append(h('label',{class:'tick'},cb,txt));
+  });
+  wrap.append(h('button',{class:'btn',type:'button',style:'align-self:flex-start;margin-top:8px',text:'Tick all',onclick:function(){
+    var every = S.f[f.key].every(Boolean);
+    S.f[f.key] = S.f[f.key].map(function(){ return !every; });
+    boxes.forEach(function(b,i){ b.checked = S.f[f.key][i]; });
+    changed();
+  }}));
+  return wrap;
+}
+function overallBlock(f){
+  var wrap = h('div',{class:'fld wide'});
+  var ta = textCtl(f.p,{area:1,ph:f.ph});
+  wrap.append(h('span',{class:'lbl',text:f.label}));
+  wrap.append(ta);
+  wrap.append(h('button',{class:'btn',type:'button',style:'align-self:flex-start;margin-top:6px',text:'Use the usual wording',onclick:function(){
+    ta.value = f.usual; setP(f.p,ta.value); changed();
+  }}));
+  return wrap;
+}
+function flowsBlock(){
+  var wrap = h('div',{class:'fld wide'});
+  wrap.append(h('span',{class:'lbl',text:'Flows covered'}));
+  var box = h('div',{class:'chips',style:'margin-top:2px'});
+  FLOWS.forEach(function(x){
+    var b = h('button',{class:'chip-btn',type:'button','data-k':'flow.'+x,text:x});
+    function paint(){ b.setAttribute('aria-pressed',(S.f.flows && S.f.flows[x])?'true':'false'); }
+    paint();
+    b.addEventListener('click',function(){ S.f.flows = S.f.flows||{}; S.f.flows[x] = !S.f.flows[x]; paint(); changed(); });
+    box.append(b);
+  });
+  wrap.append(box);
+  return wrap;
+}
+function checkBlock(f){
+  var cb = h('input',{type:'checkbox','data-k':f.p});
+  cb.checked = !!getP(f.p);
+  cb.addEventListener('change',function(){
+    setP(f.p,cb.checked);
+    if(f.row){
+      if(cb.checked){ if(!S.s[f.row]) S.s[f.row] = 'pass'; }
+      else { delete S.s[f.row]; delete S.n[f.row]; }
+      refresh(); paintRow(f.row);
+    }
+    changed();
+  });
+  return h('label',{class:'tick fld wide',style:'flex-direction:row;margin-top:0'},cb,f.label);
+}
+function platBlock(list){
+  var wrap = h('div',{class:'fld wide'});
+  wrap.append(h('span',{class:'lbl',text:'Platforms purchased on'}));
+  var box = h('div',{class:'chips',style:'margin-top:2px'});
+  list.forEach(function(o){
+    var b = h('button',{class:'chip-btn',type:'button','data-k':'plat.'+o[0],text:o[1]});
+    function paint(){ b.setAttribute('aria-pressed',S.f.plat[o[0]]?'true':'false'); }
+    paint();
+    b.addEventListener('click',function(){ S.f.plat[o[0]] = !S.f.plat[o[0]]; paint(); changed(); });
+    box.append(b);
+  });
+  wrap.append(box);
+  return wrap;
+}
+
+/* ---------- missing inputs ---------- */
+function missingInputs(){
+  var m = [], i = S.info;
+  if(!T.noCommon){
+  if(!T.hideTicket && empty(i.ticket)) m.push('Ticket name');
+  if(empty(i.app)) m.push('App client version');
+  if(empty(i.data)) m.push('Data version');
+  if((i.pc || S.f.plat.webgl || S.f.plat.webstore) && empty(i.web)) m.push('Web client version (web was tested)');
+  if(!i.phones.length && !i.pc) m.push('At least one device');
+  }
+  if(S.s.note==='pass' && empty(S.f.ticketNote)) m.push('Ticket note text (or mark that check N/A)');
+  T.missing(m);
+  return m;
+}
+
+/* ---------- report ---------- */
+function buildReport(){
+  var info = S.info;
+  var fails = TESTS.filter(function(r){return S.s[r.id]==='fail';});
+  var untested = TESTS.filter(function(r){return !S.s[r.id];});
+  var rowOf = {}; ROWS.forEach(function(r){ rowOf[r.id]=r; });
+
+  // one check -> report lines. pass text may be a string or [main, ...extra]
+  function chk(id,pass){
+    var st = S.s[id], r = rowOf[id], note = (S.n[id]||'').trim();
+    if(r.show && !r.show()) return [];
+    if(st==='pass'){ var a = Array.isArray(pass)?pass:[pass]; return a.map(function(x){ return x.charAt(0)===' ' ? x : '\u2022 '+x; }); }
+    if(st==='fail') return ['\u2022 [FAILED] '+shortOf(r)+(note?' \u2014 '+note:'')];
+    if(st==='na') return [];
+    return ['\u2022 '+shortOf(r)+' \u2014 [__ not tested __]'];
+  }
+  var out = T.report(chk);
+  if(out.raw) return out.lines.join('\n');
+  if(out.custom) return tail([out.opening,''].concat(out.lines));
+
+  var L = [];
+  L.push(fails.length ? 'We have checked this '+out.noun+' and found issue(s). FAILED \u2014 Reopening this ticket.'
+                      : untested.length ? 'Testing of this '+out.noun+' is still in progress \u2014 not confirmed yet.'
+                      : 'We have checked and confirmed that the '+out.noun+' is PASSED.');
+  L.push('');
+  L.push(B(out.title));
+  L.push('');
+  var n = 0;
+  out.sec.forEach(function(s){
+    if(!s[1].length) return;
+    n++; L.push(n+'. '+B(s[0])+':'); s[1].forEach(function(x){ L.push(x); }); L.push('');
+  });
+  if(fails.length){
+    L.push(B('Note for retest')+':');
+    fails.forEach(function(r){
+      var nt = (S.n[r.id]||'').trim();
+      L.push('\u2022 '+B('Re-check')+': '+shortOf(r)+(nt?' \u2014 '+nt:''));
+    });
+    if(!untested.length) L.push('\u2022 All other points passed and do not need to be retested.');
+    L.push('');
+    L.push(B('Result')+': Failed \u2014 Reopening this ticket.');
+    L.push('');
+  }
+  return tail(L);
+  function tail(L){
+  var web = info.pc || !empty(info.web);
+  L.push(B('Environment')+': '+info.env);
+  L.push(B(web||T.appClient?'App Client Version':'Client Version')+': '+v(info.app));
+  if(web) L.push(B('Web Client Version')+': '+v(info.web));
+  L.push(B('Data Version')+': '+v(info.data));
+  L.push('');
+  L.push(B('Devices tested')+':');
+  var ph = info.phones.length ? info.phones : (info.pc ? [] : ['[__]']);
+  if(info.pc || T.phoneHeader){
+    if(ph.length){ L.push(B('Phone')+':'); ph.forEach(function(p){ L.push('\u2022 '+p); }); }
+    if(info.pc){ L.push(B('PC')+':'); L.push('\u2022 '+PC); }
+  } else ph.forEach(function(p){ L.push('\u2022 '+p); });
+  L.push('');
+  L.push('Attached for confirmation.');
+  return L.join('\n');
+  }
+}
+
+function renderReport(text){
+  elReport.textContent = '';
+  text.split('\n').forEach(function(line){
+    var div = h('div');
+    if(!line){ div.className = 'gap'; }
+    else {
+      var parts = boldRuns(line), k = lineKind(parts,line);
+      if(k){ div.className = k; div.textContent = plainOf(parts); }
+      else parts.forEach(function(p){ div.append(p.b ? h('b',{text:p.t}) : document.createTextNode(p.t)); });
+    }
+    elReport.append(div);
+  });
+}
+
+/* ---------- refresh ---------- */
+var elFill = document.getElementById('fill'), elCount = document.getElementById('count'),
+    elVerdict = document.getElementById('verdict'), elMiss = document.getElementById('miss'),
+    elReport = document.getElementById('report'), elCopy = document.getElementById('copy'),
+    elType = document.getElementById('type'), elCat = document.getElementById('cat');
+
+function refresh(){
+  TESTS = activeTests();
+  ROWS.forEach(function(r){
+    var el = rowEls[r.id]; if(!el) return;
+    if(r.show) el.hidden = !r.show();
+    if(r.dyn){
+      var d = r.dyn(), tt = el.querySelector('.tt'), ex = el.querySelector('.expect');
+      if(tt) tt.textContent = d.title;
+      if(ex) ex.textContent = d.expect;
+    }
+  });
+  if(T.dynamic){
+    var k = 0;
+    ROWS.forEach(function(r){
+      var el = rowEls[r.id]; if(!el || el.hidden) return;
+      k++; var nm = el.querySelector('.num'); if(nm) nm.textContent = k;
+    });
+  }
+  var done = TESTS.filter(function(r){return S.s[r.id];}).length;
+  var fails = TESTS.filter(function(r){return S.s[r.id]==='fail';}).length;
+  var noChecks = !TESTS.length, pr = T.progress ? T.progress() : null;
+  elFill.style.width = pr ? Math.round(pr.done/pr.total*100)+'%' : (noChecks ? '100%' : Math.round(done/TESTS.length*100)+'%');
+  elCount.textContent = pr ? pr.done+' of '+pr.total+' ticked' : (noChecks ? '' : done+' of '+TESTS.length+' checks');
+  elVerdict.className = 'verdict';
+  if(pr){ elVerdict.textContent = pr.text; if(pr.cls) elVerdict.classList.add(pr.cls); }
+  else if(noChecks){
+    if(linesOf(S.f.issues).length){ elVerdict.textContent='Blocking issue'; elVerdict.classList.add('bad'); }
+    else { elVerdict.textContent='No blocking issues'; elVerdict.classList.add('ok'); }
+  }
+  else if(fails){ elVerdict.textContent='FAILED'; elVerdict.classList.add('bad'); }
+  else if(done<TESTS.length){ elVerdict.textContent='In progress'; }
+  else { elVerdict.textContent='PASSED'; elVerdict.classList.add('ok'); }
+
+  var miss = missingInputs();
+  elMiss.hidden = !miss.length;
+  elMiss.textContent='';
+  if(miss.length){
+    elMiss.append(h('b',{text:'Missing before you send the report ('+miss.length+')'}));
+    elMiss.append(h('ul',null,miss.map(function(x){ return h('li',{text:x}); })));
+  }
+
+  document.querySelectorAll('[data-kind]').forEach(function(e){ e.hidden = e.getAttribute('data-kind')!==S.f.kind; });
+  var pl = document.getElementById('prep-list');
+  if(pl){
+    pl.textContent='';
+    T.prep().forEach(function(x){ pl.append(h('li',{text:x})); });
+  }
+
+  var txt = buildReport();
+  elReport.dataset.text = txt;
+  renderReport(txt);
+  var incomplete = done<TESTS.length || miss.length>0;
+  elCopy.classList.toggle('draft',incomplete);
+  if(!elCopy.classList.contains('done')) elCopy.textContent = incomplete ? 'Copy draft' : 'Copy report';
+}
+
+/* ---------- render / switch type ---------- */
+function activeTests(){
+  return ROWS.filter(function(r){ return r.test!==false && (!r.show || r.show()); });
+}
+function render(){
+  T = TYPES[cur]; S = DB[cur];
+  ROWS = T.rows;
+  TESTS = activeTests();
+  var c = catOf(cur);
+  DB.last[c.id] = cur;
+  elCat.textContent='';
+  CATS.forEach(function(x){ elCat.append(h('option',{value:x.id,text:x.label})); });
+  elCat.value = c.id;
+  elType.textContent='';
+  c.types.forEach(function(t){ elType.append(h('option',{value:t,text:TYPES[t].label})); });
+  if(c.soon) elType.append(h('option',{disabled:'disabled',text:c.soon}));
+  elType.value = cur;
+  elType.hidden = c.types.length<2 && !c.soon;
+  sheet.textContent=''; rowEls={};
+  buildHeader(); buildRows();
+  Object.keys(rowEls).forEach(paintRow);
+  refresh();
+}
+elType.addEventListener('change',function(){
+  if(!TYPES[elType.value]) return;
+  cur = elType.value; save(); render(); window.scrollTo(0,0);
+});
+elCat.addEventListener('change',function(){
+  var c = CATS.filter(function(x){ return x.id===elCat.value; })[0];
+  if(!c) return;
+  var last = DB.last && DB.last[c.id];
+  cur = (last && c.types.indexOf(last)>=0) ? last : c.types[0];
+  save(); render(); window.scrollTo(0,0);
+});
+
+/* ---------- copy / clear ---------- */
+function copyOut(btn,rich){
+  var text = elReport.dataset.text || '', label = btn.classList.contains('done') ? btn._label : btn.textContent;
+  btn._label = label;
+  function ok(){
+    btn.classList.add('done'); btn.textContent = 'Copied';
+    clearTimeout(btn._t);
+    btn._t = setTimeout(function(){ btn.classList.remove('done'); btn.textContent = label; refresh(); },1500);
+  }
+  function fallback(){
+    var ta = h('textarea'); ta.value = text; document.body.append(ta); ta.select();
+    try{ document.execCommand('copy'); ok(); }catch(e){}
+    ta.remove();
+  }
+  function plain(){
+    if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok,fallback);
+    else fallback();
+  }
+  if(rich && window.ClipboardItem && navigator.clipboard && navigator.clipboard.write){
+    try{
+      var item = new ClipboardItem({
+        'text/html': new Blob([toHTML(text)],{type:'text/html'}),
+        'text/plain': new Blob([text],{type:'text/plain'})
+      });
+      navigator.clipboard.write([item]).then(ok,plain);
+    }catch(e){ plain(); }
+  } else plain();
+}
+elCopy.addEventListener('click',function(){ copyOut(elCopy,true); });
+document.getElementById('copytxt').addEventListener('click',function(){ copyOut(this,false); });
+document.getElementById('reset').addEventListener('click',function(){
+  var shared = sharesHeader(cur);
+  if(!window.confirm(shared ? 'Clear the ticket and build info and this '+TYPES[cur].label+' page, and start a new ticket?'
+                            : 'Clear everything on this page and start a new '+TYPES[cur].label+' ticket?')) return;
+  if(shared) DB.shared = blankInfo();
+  DB[cur] = blankState(cur);
+  bindShared(); save(); render();
+});
+
+render();
+})();
+</script>
+</body>
+</html>
