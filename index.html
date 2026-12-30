@@ -653,12 +653,16 @@ TYPES.gacha = {
 };
 
 /* ===== SANITY (regular and hotfix) ===== */
+function sanityPending(){
+  var f = S.f;
+  return empty(S.info.app) || !(FLOWS.some(function(x){ return f.flows && f.flows[x]; }) || String(f.flowsOther||'').replace(/,/g,'').trim());
+}
 var FLOWS = ['NUX','Shop','Store','Map','Battle','Mining','Events'];
 TYPES.sanity = {
   label:'Sanity', env:'staging2', noHeader:true, noCommon:true,
   groups:['Sanity details'],
   blankF:function(){
-    var fl = {}; FLOWS.forEach(function(x){ fl[x] = true; });
+    var fl = {}; FLOWS.forEach(function(x){ fl[x] = false; });
     return {kind:'sanity',bundle:'',items:'',ending:'passed',notes:'',issues:'',flows:fl,flowsOther:'',
             plat:{android:false,ios:false,webgl:false,webstore:false},accountsReady:false};
   },
@@ -678,7 +682,7 @@ TYPES.sanity = {
        {t:'area',p:'f.items',label:'Items (one per line)',ph:'ABC-123 - Event name\nFix bug name',wide:1},
        {t:'select',p:'f.ending',label:'Line ending',opts:[['passed','Add ": verified \u2014 passed."'],['confirmed','Add " \u2014 confirmed."'],['none','Use my text as it is']]}]},
     {id:'flows', n:3, g:0, title:'Quick sanity flows', test:false,
-     expect:'This line is in every sanity report. Untick the flows you did not run.',
+     expect:'Tick the flows you ran. The report gives no result until the client build and at least one flow are filled.',
      fields:[{t:'flows'},{t:'text',p:'f.flowsOther',label:'Other flows (optional, comma separated)',ph:'e.g. KvK, Mail',wide:1}]},
     {id:'notes', n:4, g:0, title:'Notes and issues', test:false,
      expect:'Notes appear as "Note: ..." lines, for example the scope of a spot check. A blocking issue changes the report: it opens with "blocking issue(s) found" and the last line asks to hold the promotion.',
@@ -689,12 +693,13 @@ TYPES.sanity = {
   missing:function(m){
     var f = S.f;
     if(empty(S.info.app)) m.push('Client build');
+    if(sanityPending() && !empty(S.info.app)) m.push('At least one sanity flow');
   },
   report:function(){
     var f = S.f, i = S.info, hf = f.kind==='hf', L = [];
-    var issues = linesOf(f.issues).map(cleanLine);
+    var issues = linesOf(f.issues).map(cleanLine), pending = !issues.length && sanityPending();
     var name = hf ? 'Hotfix sanity check' : 'Sanity check';
-    L.push(name+' completed \u2014 '+(issues.length ? 'blocking issue(s) found.' : 'no blocking issues found.'));
+    L.push(pending ? name+' is still in progress \u2014 no result yet.' : name+' completed \u2014 '+(issues.length ? 'blocking issue(s) found.' : 'no blocking issues found.'));
     L.push('');
     L.push(B(hf ? 'HOTFIX SANITY CHECK REPORT' : 'SANITY CHECK REPORT'));
     L.push('');
@@ -704,7 +709,7 @@ TYPES.sanity = {
     L.push(B('Web Client Version')+': '+(i.web||'').trim());
     L.push(B('Data Version')+': '+(i.data||'').trim());
     L.push('');
-    if(hf) L.push('- Hotfix build is complete and verified.');
+    if(hf && !pending) L.push('- Hotfix build is complete and verified.');
     linesOf(f.items).map(cleanLine).forEach(function(x){
       var base = x.replace(/[.\s]+$/,'');
       if(f.ending==='passed') L.push('- '+base+': verified \u2014 passed.');
@@ -717,8 +722,8 @@ TYPES.sanity = {
     String(f.flowsOther||'').split(',').forEach(function(x){ x = x.trim(); if(x) flows.push(x); });
     var fl = !flows.length ? '[__]' : flows.length===1 ? flows[0] : flows.length===2 ? flows[0]+' and '+flows[1]
            : flows.slice(0,-1).join(', ')+', and '+flows[flows.length-1];
-    L.push('- Quick sanity check completed: '+fl+(issues.length ? ' were covered.' : ' are all working as expected.'));
-    L.push(issues.length ? '- Please hold the promotion until the issue(s) above are resolved.' : '- Everything looks good from the QA side.');
+    L.push(pending ? '- Quick sanity check: '+fl+' \u2014 [__ not completed __]' : '- Quick sanity check completed: '+fl+(issues.length ? ' were covered.' : ' are all working as expected.'));
+    if(!pending) L.push(issues.length ? '- Please hold the promotion until the issue(s) above are resolved.' : '- Everything looks good from the QA side.');
     return {raw:true, lines:L};
   }
 };
@@ -1530,6 +1535,7 @@ function refresh(){
   if(pr){ elVerdict.textContent = pr.text; if(pr.cls) elVerdict.classList.add(pr.cls); }
   else if(noChecks){
     if(linesOf(S.f.issues).length){ elVerdict.textContent='Blocking issue'; elVerdict.classList.add('bad'); }
+    else if(sanityPending()){ elVerdict.textContent='In progress'; }
     else { elVerdict.textContent='No blocking issues'; elVerdict.classList.add('ok'); }
   }
   else if(fails){ elVerdict.textContent='FAILED'; elVerdict.classList.add('bad'); }
