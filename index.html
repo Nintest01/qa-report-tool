@@ -496,7 +496,7 @@ TYPES.kvk = {
      fields:[{t:'ticks',key:'post',items:KVK_POST}]},
     {id:'issues', n:0, g:0, title:'Issues', test:false,
      expect:'Only if something went wrong: the problem, the cause if you know it, and the bug ticket if you create one. Nothing to report: leave it empty and the section is left out.',
-     fields:[{t:'area',p:'f.issues',label:'Issues (one per line)',ph:'The Objective screen is broken on the merged shard if the player has completed all objectives. Creating a bug ticket for this.',wide:1}]},
+     fields:[{t:'area',p:'f.issues',label:'Issues (one per line)',ph:'Describe the problem, the cause if known, and the bug ticket.',wide:1}]},
     {id:'split', n:0, g:0, title:'After split (unmerge)', test:false,
      expect:'Merge and split are one combo, so this section is always in the report. Nothing ticked: the report says the split test is still to run.',
      fields:[{t:'ticks',key:'split',items:KVK_SPLIT}]},
@@ -840,7 +840,7 @@ TYPES.sms = {
     R_CAL, R_NOTE,
     {id:'scoring', n:0, g:0, title:'Scoring type', short:'Scoring type',
      expect:'The scoring type in the data matches the design (what the player does to earn points).',
-     fields:[{t:'text',p:'f.scoring',label:'Scoring type (from the data)',ph:'spend.fiatcurrency',mono:1,wide:1}]},
+     fields:[{t:'text',p:'f.scoring',label:'Scoring type (from the data)',ph:'scoring.type.id',mono:1,wide:1}]},
     {id:'rewards', n:0, g:0, title:'Rewards against the design', short:'Rewards',
      expect:'The main reward in the data matches the design. Other rewards that come with it are optional: add their IDs if the event has them. No screenshot needed.',
      fields:[
@@ -1214,7 +1214,7 @@ function buildHeader(){
   var blk = h('div',{class:'head-block'});
   blk.append(h('h2',{text:'Ticket and build'}));
   var g = h('div',{class:'grid'});
-  if(!T.hideTicket) g.append(field('Ticket name (event or offer name)',textCtl('info.ticket',{ph:'e.g. Champion Token Fund'}),true));
+  if(!T.hideTicket) g.append(field('Ticket name (event or offer name)',textCtl('info.ticket',{ph:'e.g. event or offer name'}),true));
   g.append(field('Environment',selectCtl('info.env',ENVS)));
   g.append(field('App client version',textCtl('info.app',{ph:'x.x.x+relx.x.xxx.xxxxxx',mono:1})));
   g.append(field('Web client version (if web tested)',textCtl('info.web',{ph:'optional',mono:1})));
